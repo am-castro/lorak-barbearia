@@ -17,7 +17,8 @@ class AppointmentModel {
   final String startTime; // HH:MM
   final String endTime; // HH:MM
   final String notes;
-  final String status; // confirmed | cancelled
+  final String status; // pending | confirmed | rejected | cancelled
+  final String rejectionReason;
 
   AppointmentModel({
     required this.id,
@@ -34,6 +35,7 @@ class AppointmentModel {
     required this.endTime,
     required this.notes,
     required this.status,
+    this.rejectionReason = '',
   });
 
   factory AppointmentModel.fromJson(Map<String, dynamic> json) {
@@ -54,7 +56,8 @@ class AppointmentModel {
       startTime: (json['startTime'] ?? '').toString(),
       endTime: (json['endTime'] ?? '').toString(),
       notes: (json['notes'] ?? '').toString(),
-      status: (json['status'] ?? 'confirmed').toString(),
+      status: (json['status'] ?? 'pending').toString(),
+      rejectionReason: (json['rejectionReason'] ?? '').toString(),
     );
   }
 
@@ -202,6 +205,7 @@ class LorakApiService {
     String? startTime,
     String? status,
     String? notes,
+    String? rejectionReason,
   }) async {
     final uri = Uri.parse('$kApiBaseUrl/api/admin/appointments/$id');
     final body = <String, dynamic>{};
@@ -209,6 +213,7 @@ class LorakApiService {
     if (startTime != null) body['startTime'] = startTime;
     if (status != null) body['status'] = status;
     if (notes != null) body['notes'] = notes;
+    if (rejectionReason != null) body['rejectionReason'] = rejectionReason;
 
     final res = await http.patch(
       uri,
