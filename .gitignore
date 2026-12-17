@@ -49,3 +49,4 @@ admin-app/.dart_tool/
 lorak-admin.apk
 .local-catalog.json
 .local-admins.json
+.local-customers.json

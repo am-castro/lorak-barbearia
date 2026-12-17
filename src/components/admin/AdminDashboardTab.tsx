@@ -1,0 +1,838 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Award,
+  BarChart3,
+  CalendarRange,
+  Clock,
+  Crown,
+  DollarSign,
+  Gift,
+  Loader2,
+  RefreshCw,
+  Scissors,
+  Search,
+  Sparkles,
+  TrendingUp,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
+import { formatPriceBRL } from "@/config/barbershop";
+import type { AppointmentRecord } from "@/lib/appointments-store";
+import type { CustomerRecord } from "@/lib/customers-store";
+import { formatPhoneDisplay, formatPhoneInput } from "@/lib/phone";
+import { getFortalezaNow } from "@/lib/schedule";
+
+interface AdminDashboardTabProps {
+  getAuthHeaders: () => Promise<Record<string, string>>;
+}
+
+type PeriodMode = "day" | "week" | "month" | "year" | "custom";
+
+function formatShortDateBR(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
+
+function addDaysIso(isoDate: string, deltaDays: number): string {
+  const dt = new Date(`${isoDate}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+const WEEKDAY_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
+  const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const todayIso = useMemo(() => getFortalezaNow().dateStr, []);
+  const [period, setPeriod] = useState<PeriodMode>("month");
+  const [customStart, setCustomStart] = useState<string>(() =>
+    addDaysIso(getFortalezaNow().dateStr, -30)
+  );
+  const [customEnd, setCustomEnd] = useState<string>(() =>
+    getFortalezaNow().dateStr
+  );
+
+  // Base de clientes busca & modal
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerModal, setCustomerModal] = useState<{
+    phone: string;
+    name: string;
+    notes: string;
+  } | null>(null);
+  const [savingCustomer, setSavingCustomer] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const [apptsRes, custRes] = await Promise.all([
+        fetch("/api/admin/appointments", { headers, cache: "no-store" }),
+        fetch("/api/admin/customers", { headers, cache: "no-store" }),
+      ]);
+      if (apptsRes.ok) {
+        const d = await apptsRes.json();
+        setAppointments(Array.isArray(d.appointments) ? d.appointments : []);
+      }
+      if (custRes.ok) {
+        const c = await custRes.json();
+        setCustomers(Array.isArray(c.customers) ? c.customers : []);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [getAuthHeaders]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const customersMap = useMemo(() => {
+    const map = new Map<string, CustomerRecord>();
+    for (const c of customers) map.set(c.phone, c);
+    return map;
+  }, [customers]);
+
+  // Calcula intervalo [startDate, endDate] conforme filtro
+  const { startDate, endDate, periodLabel } = useMemo(() => {
+    const [yyyy, mm] = todayIso.split("-");
+    switch (period) {
+      case "day":
+        return {
+          startDate: todayIso,
+          endDate: todayIso,
+          periodLabel: `Hoje (${formatShortDateBR(todayIso)})`,
+        };
+      case "week": {
+        const start = addDaysIso(todayIso, -6);
+        return {
+          startDate: start,
+          endDate: todayIso,
+          periodLabel: `Últimos 7 dias`,
+        };
+      }
+      case "month": {
+        const start = `${yyyy}-${mm}-01`;
+        const end = `${yyyy}-${mm}-31`;
+        return {
+          startDate: start,
+          endDate: end,
+          periodLabel: `Mês atual (${mm}/${yyyy})`,
+        };
+      }
+      case "year": {
+        return {
+          startDate: `${yyyy}-01-01`,
+          endDate: `${yyyy}-12-31`,
+          periodLabel: `Ano de ${yyyy}`,
+        };
+      }
+      case "custom": {
+        const s = customStart || todayIso;
+        const e = customEnd || todayIso;
+        return {
+          startDate: s <= e ? s : e,
+          endDate: s <= e ? e : s,
+          periodLabel: `${formatShortDateBR(s)} até ${formatShortDateBR(e)}`,
+        };
+      }
+    }
+  }, [period, todayIso, customStart, customEnd]);
+
+  // Filtra atendimentos no período
+  const periodAppointments = useMemo(() => {
+    return appointments.filter(
+      (a) => a.date >= startDate && a.date <= endDate
+    );
+  }, [appointments, startDate, endDate]);
+
+  const confirmedInPeriod = useMemo(
+    () => periodAppointments.filter((a) => a.status === "confirmed"),
+    [periodAppointments]
+  );
+
+  const cancelledInPeriod = useMemo(
+    () =>
+      periodAppointments.filter(
+        (a) => a.status === "cancelled" || a.status === "rejected"
+      ),
+    [periodAppointments]
+  );
+
+  // KPIs
+  const totalCuts = confirmedInPeriod.length;
+  const totalRevenueCents = useMemo(
+    () => confirmedInPeriod.reduce((sum, a) => sum + (a.priceCents || 0), 0),
+    [confirmedInPeriod]
+  );
+  const avgTicketCents =
+    totalCuts > 0 ? Math.round(totalRevenueCents / totalCuts) : 0;
+
+  // Ranking de Serviços Mais Contratados
+  const topServices = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; count: number; revenueCents: number }
+    >();
+    for (const a of confirmedInPeriod) {
+      const key = a.serviceName || "Atendimento";
+      const prev = map.get(key) ?? { name: key, count: 0, revenueCents: 0 };
+      prev.count += 1;
+      prev.revenueCents += a.priceCents || 0;
+      map.set(key, prev);
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count);
+  }, [confirmedInPeriod]);
+
+  // Ranking de Clientes Mais Fiéis no período
+  const loyalClients = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        phone: string;
+        name: string;
+        cuts: number;
+        totalSpentCents: number;
+        lastDate: string;
+        isRegistered: boolean;
+      }
+    >();
+
+    for (const a of confirmedInPeriod) {
+      const registered = customersMap.get(a.phone);
+      const displayName = registered?.name || a.customerName || "Cliente";
+      const prev = map.get(a.phone) ?? {
+        phone: a.phone,
+        name: displayName,
+        cuts: 0,
+        totalSpentCents: 0,
+        lastDate: a.date,
+        isRegistered: Boolean(registered),
+      };
+      prev.cuts += 1;
+      prev.totalSpentCents += a.priceCents || 0;
+      if (a.date > prev.lastDate) prev.lastDate = a.date;
+      if (registered) {
+        prev.name = registered.name;
+        prev.isRegistered = true;
+      }
+      map.set(a.phone, prev);
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (b.cuts !== a.cuts) return b.cuts - a.cuts;
+      return b.totalSpentCents - a.totalSpentCents;
+    });
+  }, [confirmedInPeriod, customersMap]);
+
+  const uniqueClientsCount = loyalClients.length;
+  const returningClientsCount = loyalClients.filter((c) => c.cuts >= 2).length;
+
+  // Movimento por dia da semana
+  const weekdayStats = useMemo(() => {
+    const counts = [0, 0, 0, 0, 0, 0, 0];
+    for (const a of confirmedInPeriod) {
+      const dow = new Date(`${a.date}T12:00:00Z`).getUTCDay();
+      counts[dow] += 1;
+    }
+    const max = Math.max(1, ...counts);
+    return counts.map((count, idx) => ({
+      label: WEEKDAY_LABELS[idx],
+      count,
+      pct: Math.round((count / max) * 100),
+    }));
+  }, [confirmedInPeriod]);
+
+  // Horários de pico
+  const peakHours = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const a of confirmedInPeriod) {
+      const hour = a.startTime.slice(0, 2) + ":00";
+      map.set(hour, (map.get(hour) ?? 0) + 1);
+    }
+    return Array.from(map.entries())
+      .map(([hour, count]) => ({ hour, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 4);
+  }, [confirmedInPeriod]);
+
+  // Total histórico de cortes por telefone (para base de clientes)
+  const lifetimeCutsByPhone = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const a of appointments) {
+      if (a.status === "confirmed") {
+        map.set(a.phone, (map.get(a.phone) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [appointments]);
+
+  const filteredCustomersList = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) => c.name.toLowerCase().includes(q) || c.phone.includes(q.replace(/\D/g, ""))
+    );
+  }, [customers, customerSearch]);
+
+  async function handleSaveCustomer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!customerModal) return;
+    setSavingCustomer(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/admin/customers", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(customerModal),
+      });
+      if (res.ok) {
+        setCustomerModal(null);
+        await load();
+      }
+    } finally {
+      setSavingCustomer(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="py-16 flex flex-col items-center justify-center gap-3 text-sm text-zinc-400">
+        <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
+        <span>Montando indicadores da barbearia...</span>
+      </div>
+    );
+  }
+
+  const maxServiceCount = topServices[0]?.count || 1;
+  const champion = loyalClients[0];
+
+  return (
+    <div key={`${period}-${startDate}-${endDate}`} className="space-y-5">
+      {/* Cabeçalho + Filtros de Período */}
+      <div className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 space-y-3 animate-fade-in-up">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <BarChart3 className="w-4 h-4 text-orange-400" />
+            <span className="text-xs font-bold uppercase tracking-wider text-orange-400">
+              {periodLabel}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={load}
+            className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-orange-400 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Atualizar
+          </button>
+        </div>
+
+        <div className="grid grid-cols-5 gap-1.5">
+          {(
+            [
+              ["day", "Dia"],
+              ["week", "Semana"],
+              ["month", "Mês"],
+              ["year", "Ano"],
+              ["custom", "Período"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setPeriod(key)}
+              className={`rounded-xl py-2 text-xs font-bold border transition cursor-pointer ${
+                period === key
+                  ? "bg-orange-500 text-zinc-950 border-orange-500 shadow-md shadow-orange-950/40"
+                  : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {period === "custom" && (
+          <div className="grid grid-cols-2 gap-2.5 pt-1 animate-fade-in-up">
+            <div className="space-y-1">
+              <label className="text-[11px] text-zinc-400 flex items-center gap-1">
+                <CalendarRange className="w-3 h-3 text-orange-400" />
+                Início
+              </label>
+              <input
+                type="date"
+                value={customStart}
+                onChange={(e) => setCustomStart(e.target.value)}
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-white focus:border-orange-500 focus:outline-none"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-zinc-400 flex items-center gap-1">
+                <CalendarRange className="w-3 h-3 text-orange-400" />
+                Fim
+              </label>
+              <input
+                type="date"
+                value={customEnd}
+                onChange={(e) => setCustomEnd(e.target.value)}
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-white focus:border-orange-500 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* KPIs Principais */}
+      <div className="grid grid-cols-2 gap-3">
+        <div
+          className="rounded-2xl border border-zinc-800 bg-gradient-to-br from-zinc-950 to-zinc-900/70 p-4 space-y-1.5 animate-fade-in-up"
+          style={{ animationDelay: "40ms" }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              Cortes / Atend.
+            </span>
+            <Scissors className="w-4 h-4 text-orange-400" />
+          </div>
+          <p className="font-display text-3xl font-bold text-white">
+            {totalCuts}
+          </p>
+          <p className="text-[11px] text-zinc-500">
+            {cancelledInPeriod.length > 0
+              ? `${cancelledInPeriod.length} cancelado(s)`
+              : "100% confirmados"}
+          </p>
+        </div>
+
+        <div
+          className="rounded-2xl border border-orange-500/30 bg-gradient-to-br from-zinc-950 via-zinc-950 to-orange-950/30 p-4 space-y-1.5 animate-fade-in-up"
+          style={{ animationDelay: "90ms" }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-orange-300">
+              Faturamento
+            </span>
+            <DollarSign className="w-4 h-4 text-orange-400" />
+          </div>
+          <p className="font-display text-2xl sm:text-3xl font-bold text-orange-400">
+            {formatPriceBRL(totalRevenueCents)}
+          </p>
+          <p className="text-[11px] text-zinc-400">
+            Ticket médio: {formatPriceBRL(avgTicketCents)}
+          </p>
+        </div>
+
+        <div
+          className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-1.5 animate-fade-in-up"
+          style={{ animationDelay: "140ms" }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              Clientes Únicos
+            </span>
+            <Users className="w-4 h-4 text-emerald-400" />
+          </div>
+          <p className="font-display text-3xl font-bold text-white">
+            {uniqueClientsCount}
+          </p>
+          <p className="text-[11px] text-emerald-400">
+            {returningClientsCount} recorrente(s) no período
+          </p>
+        </div>
+
+        <div
+          className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-1.5 animate-fade-in-up"
+          style={{ animationDelay: "190ms" }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              Base Cadastrada
+            </span>
+            <Sparkles className="w-4 h-4 text-amber-400" />
+          </div>
+          <p className="font-display text-3xl font-bold text-white">
+            {customers.length}
+          </p>
+          <p className="text-[11px] text-zinc-400">
+            clientes salvos com nome
+          </p>
+        </div>
+      </div>
+
+      {/* Destaque Campeão de Fidelidade do Período */}
+      {champion && (
+        <div
+          className="relative overflow-hidden rounded-2xl border border-amber-500/45 bg-gradient-to-br from-amber-500/15 via-zinc-950 to-orange-950/30 p-5 space-y-3 shadow-xl shadow-black/40 animate-fade-in-up"
+          style={{ animationDelay: "220ms" }}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-zinc-950 flex items-center justify-center shadow-lg shadow-amber-950/50 animate-crown shrink-0">
+                <Crown className="w-6 h-6" />
+              </div>
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300">
+                  Cliente #1 Mais Fiel — {periodLabel}
+                </p>
+                <h3 className="font-display text-2xl uppercase text-white leading-tight">
+                  {champion.name}
+                </h3>
+                <p className="text-xs text-zinc-300">
+                  {champion.cuts} {champion.cuts === 1 ? "corte" : "cortes"} •{" "}
+                  <span className="text-amber-300 font-bold">
+                    {formatPriceBRL(champion.totalSpentCents)}
+                  </span>{" "}
+                  • {formatPhoneDisplay(champion.phone)}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <a
+            href={`https://wa.me/55${champion.phone}?text=${encodeURIComponent(
+              `Olá ${champion.name}! 🏆 Aqui é da Lorak Barbearia! Você foi nosso cliente #1 mais fiel (${champion.cuts} atendimentos) e queremos te agradecer com um presente especial no seu próximo corte! 💈`
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wide text-zinc-950 hover:bg-amber-300 transition"
+          >
+            <Gift className="w-4 h-4" />
+            Presentear / Parabenizar no WhatsApp
+          </a>
+        </div>
+      )}
+
+      {/* Serviços Mais Contratados */}
+      <section
+        className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-4 animate-fade-in-up"
+        style={{ animationDelay: "260ms" }}
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-orange-400" />
+            <h3 className="font-display text-lg uppercase tracking-wide text-white">
+              Serviços Mais Contratados
+            </h3>
+          </div>
+          <span className="text-[11px] text-zinc-500">
+            {topServices.length} tipo(s)
+          </span>
+        </div>
+
+        {topServices.length === 0 ? (
+          <p className="text-xs text-zinc-500 text-center py-6">
+            Nenhum atendimento confirmado neste período.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {topServices.map((s, idx) => {
+              const widthPct = Math.max(
+                8,
+                Math.round((s.count / maxServiceCount) * 100)
+              );
+              const sharePct =
+                totalCuts > 0 ? Math.round((s.count / totalCuts) * 100) : 0;
+              return (
+                <div key={s.name} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-semibold text-white truncate">
+                      {idx + 1}. {s.name}
+                    </span>
+                    <span className="text-zinc-300 shrink-0">
+                      <strong className="text-orange-400">{s.count}x</strong> ({sharePct}%) •{" "}
+                      {formatPriceBRL(s.revenueCents)}
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-zinc-900 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-orange-500 via-amber-400 to-orange-400 animate-bar-x"
+                      style={{
+                        width: `${widthPct}%`,
+                        animationDelay: `${idx * 80}ms`,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Movimento por Dia da Semana + Horários de Pico */}
+      <section
+        className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-4 animate-fade-in-up"
+        style={{ animationDelay: "310ms" }}
+      >
+        <div className="flex items-center gap-2">
+          <Clock className="w-4 h-4 text-orange-400" />
+          <h3 className="font-display text-lg uppercase tracking-wide text-white">
+            Dias &amp; Horários de Pico
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-7 gap-2 items-end h-28 pt-2">
+          {weekdayStats.map((day, idx) => (
+            <div key={day.label} className="flex flex-col items-center gap-1.5 h-full justify-end">
+              <span className="text-[10px] font-bold text-orange-300">
+                {day.count > 0 ? day.count : ""}
+              </span>
+              <div className="w-full flex-1 flex items-end justify-center">
+                <div
+                  className={`w-full max-w-[26px] rounded-t-lg animate-bar-y ${
+                    day.count > 0
+                      ? "bg-gradient-to-t from-orange-600 to-amber-400"
+                      : "bg-zinc-900"
+                  }`}
+                  style={{
+                    height: `${day.count > 0 ? Math.max(16, day.pct) : 8}%`,
+                    animationDelay: `${idx * 60}ms`,
+                  }}
+                />
+              </div>
+              <span className="text-[10px] text-zinc-400 font-medium">
+                {day.label}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {peakHours.length > 0 && (
+          <div className="pt-2 border-t border-zinc-800/80 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-zinc-400">Mais disputados:</span>
+            {peakHours.map((h) => (
+              <span
+                key={h.hour}
+                className="px-2.5 py-1 rounded-full bg-orange-500/15 border border-orange-500/30 text-[11px] font-bold text-orange-300"
+              >
+                {h.hour} ({h.count}x)
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Ranking Completo de Clientes Fiéis */}
+      <section
+        className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-3.5 animate-fade-in-up"
+        style={{ animationDelay: "360ms" }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Award className="w-4 h-4 text-amber-400" />
+            <h3 className="font-display text-lg uppercase tracking-wide text-white">
+              Ranking de Clientes Fiéis
+            </h3>
+          </div>
+          <span className="text-[11px] text-zinc-500">
+            Top {Math.min(15, loyalClients.length)}
+          </span>
+        </div>
+
+        {loyalClients.length === 0 ? (
+          <p className="text-xs text-zinc-500 text-center py-6">
+            Nenhum cliente atendido neste período.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {loyalClients.slice(0, 15).map((client, idx) => {
+              const medal =
+                idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+              return (
+                <div
+                  key={client.phone}
+                  className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-3 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-8 h-8 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-center text-sm font-bold text-orange-400 shrink-0">
+                      {medal}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white truncate">
+                        {client.name}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 truncate">
+                        {formatPhoneDisplay(client.phone)} • Último:{" "}
+                        {formatShortDateBR(client.lastDate)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0 space-y-1">
+                    <p className="text-sm font-extrabold text-orange-400">
+                      {client.cuts} {client.cuts === 1 ? "corte" : "cortes"}
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      {formatPriceBRL(client.totalSpentCents)}
+                    </p>
+                    {!client.isRegistered && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCustomerModal({
+                            phone: formatPhoneInput(client.phone),
+                            name: client.name,
+                            notes: "",
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 hover:underline cursor-pointer"
+                      >
+                        <UserPlus className="w-3 h-3" />
+                        Cadastrar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Base de Clientes Cadastrados */}
+      <section
+        className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-3.5 animate-fade-in-up"
+        style={{ animationDelay: "410ms" }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-orange-400" />
+            <h3 className="font-display text-lg uppercase tracking-wide text-white">
+              Clientes Cadastrados ({customers.length})
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setCustomerModal({ phone: "", name: "", notes: "" })
+            }
+            className="inline-flex items-center gap-1 rounded-lg bg-orange-500/15 border border-orange-500/40 px-2.5 py-1.5 text-[11px] font-bold text-orange-300 hover:bg-orange-500 hover:text-zinc-950 transition cursor-pointer"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            Novo Cliente
+          </button>
+        </div>
+
+        <div className="relative">
+          <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Buscar cliente por nome ou telefone..."
+            value={customerSearch}
+            onChange={(e) => setCustomerSearch(e.target.value)}
+            className="w-full rounded-xl border border-zinc-800 bg-zinc-900 pl-9 pr-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-orange-500 focus:outline-none"
+          />
+        </div>
+
+        {filteredCustomersList.length === 0 ? (
+          <p className="text-xs text-zinc-500 text-center py-4">
+            Nenhum cliente encontrado na base.
+          </p>
+        ) : (
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+            {filteredCustomersList.map((c) => {
+              const totalLife = lifetimeCutsByPhone.get(c.phone) ?? 0;
+              return (
+                <div
+                  key={c.phone}
+                  onClick={() =>
+                    setCustomerModal({
+                      phone: formatPhoneInput(c.phone),
+                      name: c.name,
+                      notes: c.notes,
+                    })
+                  }
+                  className="rounded-xl border border-zinc-800/70 bg-zinc-900/50 px-3 py-2.5 flex items-center justify-between gap-2 hover:border-orange-500/40 transition cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white truncate">
+                      {c.name}
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      {formatPhoneDisplay(c.phone)}
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-zinc-950 border border-zinc-800 text-[11px] font-bold text-orange-400 shrink-0">
+                    {totalLife} {totalLife === 1 ? "corte" : "cortes"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Modal Cadastrar / Editar Cliente */}
+      {customerModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4">
+          <form
+            onSubmit={handleSaveCustomer}
+            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg uppercase text-white">
+                Cadastrar / Editar Cliente
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCustomerModal(null)}
+                className="text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <input
+              type="tel"
+              required
+              placeholder="Telefone com DDD *"
+              value={customerModal.phone}
+              onChange={(e) =>
+                setCustomerModal({
+                  ...customerModal,
+                  phone: formatPhoneInput(e.target.value),
+                })
+              }
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+            />
+            <input
+              type="text"
+              required
+              placeholder="Nome completo do cliente *"
+              value={customerModal.name}
+              onChange={(e) =>
+                setCustomerModal({ ...customerModal, name: e.target.value })
+              }
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+            />
+            <input
+              type="text"
+              placeholder="Observação / preferência de corte (opcional)"
+              value={customerModal.notes}
+              onChange={(e) =>
+                setCustomerModal({ ...customerModal, notes: e.target.value })
+              }
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+            />
+            <button
+              type="submit"
+              disabled={savingCustomer}
+              className="w-full rounded-xl bg-orange-500 py-3 text-sm font-bold text-zinc-950 cursor-pointer"
+            >
+              {savingCustomer ? "Salvando..." : "Salvar Cliente"}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -16,5 +16,10 @@ service cloud.firestore {
     match /settings/{docId} {
       allow read, write: if true;
     }
+
+    // Regras para cadastro de clientes fiéis
+    match /customers/{phone} {
+      allow read, write: if true;
+    }
   }
 }

@@ -44,7 +44,7 @@ export const DEVELOPER_INFO = {
   role: "Desenvolvedor Full Stack",
   githubUrl: "https://github.com/am-castro",
   githubHandle: "@am-castro",
-  linkedinUrl: "https://www.linkedin.com/in/am-castro",
+  linkedinUrl: "https://www.linkedin.com/in/antoniosoft/",
   linkedinLabel: "LinkedIn",
 };
 

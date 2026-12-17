@@ -13,6 +13,8 @@ import {
   RefreshCw,
   Trash2,
   User,
+  UserCheck,
+  UserPlus,
   X,
 } from "lucide-react";
 import {
@@ -21,7 +23,13 @@ import {
   type ServiceItem,
 } from "@/config/barbershop";
 import type { AppointmentRecord } from "@/lib/appointments-store";
-import { formatPhoneDisplay, formatPhoneInput } from "@/lib/phone";
+import type { CustomerRecord } from "@/lib/customers-store";
+import {
+  formatPhoneDisplay,
+  formatPhoneInput,
+  isValidBrazilianPhone,
+  normalizePhone,
+} from "@/lib/phone";
 import { formatDateBR, getFortalezaNow } from "@/lib/schedule";
 import { parseWhatsAppBookingMessage } from "@/lib/whatsapp-booking";
 
@@ -39,6 +47,7 @@ function normalizeMatch(s: string): string {
 
 export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [barbers, setBarbers] = useState<BarberProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,6 +65,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
 
   const [customerName, setCustomerName] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
+  const [saveNewCustomer, setSaveNewCustomer] = useState(true);
   const [serviceId, setServiceId] = useState("");
   const [barberId, setBarberId] = useState("");
   const [date, setDate] = useState("");
@@ -74,9 +84,10 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     setErrorMsg("");
     try {
       const headers = await getAuthHeaders();
-      const [apptsRes, catRes] = await Promise.all([
+      const [apptsRes, catRes, custRes] = await Promise.all([
         fetch("/api/admin/appointments", { headers, cache: "no-store" }),
         fetch("/api/catalog", { cache: "no-store" }),
+        fetch("/api/admin/customers", { headers, cache: "no-store" }),
       ]);
       const apptsData = await apptsRes.json();
       if (!apptsRes.ok) {
@@ -85,6 +96,13 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
       setAppointments(
         Array.isArray(apptsData.appointments) ? apptsData.appointments : []
       );
+
+      if (custRes.ok) {
+        const custData = await custRes.json();
+        setCustomers(
+          Array.isArray(custData.customers) ? custData.customers : []
+        );
+      }
 
       if (catRes.ok) {
         const catData = await catRes.json();
@@ -110,6 +128,45 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     loadData();
   }, [loadData]);
 
+  const customersMap = useMemo(() => {
+    const map = new Map<string, CustomerRecord>();
+    for (const c of customers) map.set(c.phone, c);
+    return map;
+  }, [customers]);
+
+  const cutsCountByPhone = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const a of appointments) {
+      if (a.status === "confirmed") {
+        map.set(a.phone, (map.get(a.phone) ?? 0) + 1);
+      }
+    }
+    return map;
+  }, [appointments]);
+
+  const normalizedFormPhone = normalizePhone(phoneInput);
+  const validFormPhone = isValidBrazilianPhone(normalizedFormPhone);
+  const matchedCustomer = validFormPhone
+    ? customersMap.get(normalizedFormPhone)
+    : undefined;
+  const matchedPreviousCuts = validFormPhone
+    ? cutsCountByPhone.get(normalizedFormPhone) ?? 0
+    : 0;
+
+  async function quickRegisterCustomer(phone: string, name: string) {
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/admin/customers", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, name }),
+      });
+      if (res.ok) loadData();
+    } catch {
+      // ignore
+    }
+  }
+
   function applyParsedMessage(text: string) {
     if (!text.trim()) {
       setParseFeedback(null);
@@ -118,8 +175,14 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
 
     const parsed = parseWhatsAppBookingMessage(text);
 
+    if (parsed.phone) {
+      setPhoneInput(formatPhoneInput(parsed.phone));
+      const known = customersMap.get(parsed.phone);
+      if (known && !parsed.customerName) {
+        setCustomerName(known.name);
+      }
+    }
     if (parsed.customerName) setCustomerName(parsed.customerName);
-    if (parsed.phone) setPhoneInput(formatPhoneInput(parsed.phone));
     if (parsed.date) setDate(parsed.date);
     if (parsed.startTime) setStartTime(parsed.startTime);
     if (parsed.notes) setNotes(parsed.notes);
@@ -210,6 +273,19 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
       if (!res.ok) {
         throw new Error(data.error || "Erro ao cadastrar agendamento.");
       }
+
+      // Se o cliente ainda não estiver na base e a opção de cadastrar estiver marcada, salva automaticamente
+      if (!matchedCustomer && saveNewCustomer && validFormPhone && customerName.trim().length >= 2) {
+        await fetch("/api/admin/customers", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone: normalizedFormPhone,
+            name: customerName.trim(),
+          }),
+        }).catch(() => {});
+      }
+
       setCreateOpen(false);
       await loadData();
     } catch (err) {
@@ -442,6 +518,18 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                     <MessageCircle className="w-3.5 h-3.5" />
                     WhatsApp
                   </a>
+                  {!customersMap.has(appt.phone) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        quickRegisterCustomer(appt.phone, appt.customerName)
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-orange-500/40 bg-orange-500/10 px-2.5 py-1.5 text-xs font-semibold text-orange-300 hover:bg-orange-500 hover:text-zinc-950 transition cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      Salvar cliente
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -573,12 +661,58 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                     type="tel"
                     required
                     value={phoneInput}
-                    onChange={(e) => setPhoneInput(formatPhoneInput(e.target.value))}
+                    onChange={(e) => {
+                      const formatted = formatPhoneInput(e.target.value);
+                      setPhoneInput(formatted);
+                      const norm = normalizePhone(formatted);
+                      const known = customersMap.get(norm);
+                      if (known && !customerName.trim()) {
+                        setCustomerName(known.name);
+                      }
+                    }}
                     placeholder="(85) 99999-9999"
                     className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
                   />
                 </div>
               </div>
+
+              {/* Detecção automática de cliente recorrente ou novo cliente */}
+              {validFormPhone && (
+                matchedCustomer ? (
+                  <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300 flex items-center justify-between gap-2 animate-fade-in-up">
+                    <span className="flex items-center gap-2">
+                      <UserCheck className="w-4 h-4 shrink-0" />
+                      <span>
+                        Cliente cadastrado: <strong>{matchedCustomer.name}</strong> ({matchedPreviousCuts} {matchedPreviousCuts === 1 ? "corte" : "cortes"})
+                      </span>
+                    </span>
+                    {customerName.trim() !== matchedCustomer.name && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomerName(matchedCustomer.name)}
+                        className="underline font-bold cursor-pointer shrink-0"
+                      >
+                        Usar nome
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <label className="rounded-xl border border-orange-500/35 bg-orange-500/10 px-3 py-2.5 text-xs text-orange-200 flex items-start gap-2.5 cursor-pointer animate-fade-in-up">
+                    <input
+                      type="checkbox"
+                      checked={saveNewCustomer}
+                      onChange={(e) => setSaveNewCustomer(e.target.checked)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <strong className="text-orange-300 block">
+                        Novo número detectado!
+                      </strong>
+                      Cadastrar este cliente na base para lembrar o nome e contar no ranking de fidelidade.
+                    </span>
+                  </label>
+                )
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">

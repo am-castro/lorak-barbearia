@@ -11,6 +11,7 @@ import {
 } from "firebase/auth";
 import {
   AlertCircle,
+  BarChart3,
   Calendar,
   Clock,
   Image as ImageIcon,
@@ -23,13 +24,14 @@ import {
 } from "lucide-react";
 import { BARBERSHOP_INFO } from "@/config/barbershop";
 import { createGoogleProvider, getClientAuth } from "@/lib/firebase-client";
+import { AdminDashboardTab } from "@/components/admin/AdminDashboardTab";
 import { AdminAgendaTab } from "@/components/admin/AdminAgendaTab";
 import { AdminCatalogTab } from "@/components/admin/AdminCatalogTab";
 import { AdminGalleryTab } from "@/components/admin/AdminGalleryTab";
 import { AdminHoursTab } from "@/components/admin/AdminHoursTab";
 import { AdminAccessTab } from "@/components/admin/AdminAccessTab";
 
-type AdminTabKey = "agenda" | "catalog" | "gallery" | "hours" | "access";
+type AdminTabKey = "dashboard" | "agenda" | "catalog" | "gallery" | "hours" | "access";
 
 export default function AdminPage() {
   const [authLoading, setAuthLoading] = useState(true);
@@ -38,7 +40,7 @@ export default function AdminPage() {
   const [authError, setAuthError] = useState<string>("");
   const [signingIn, setSigningIn] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<AdminTabKey>("agenda");
+  const [activeTab, setActiveTab] = useState<AdminTabKey>("dashboard");
   const [showIosTip, setShowIosTip] = useState(false);
 
   const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
@@ -252,6 +254,7 @@ export default function AdminPage() {
   }
 
   const tabTitles: Record<AdminTabKey, string> = {
+    dashboard: "Dashboard & Fidelidade",
     agenda: "Agenda & WhatsApp",
     catalog: "Serviços & Barbeiros",
     gallery: "Galeria do Site",
@@ -319,6 +322,9 @@ export default function AdminPage() {
           </div>
         )}
 
+        {activeTab === "dashboard" && (
+          <AdminDashboardTab getAuthHeaders={getAuthHeaders} />
+        )}
         {activeTab === "agenda" && (
           <AdminAgendaTab getAuthHeaders={getAuthHeaders} />
         )}
@@ -338,9 +344,10 @@ export default function AdminPage() {
 
       {/* Bottom Navigation estilo app nativo iOS/PWA */}
       <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-zinc-800/90 bg-[#0A0A0D]/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom)]">
-        <div className="max-w-2xl mx-auto grid grid-cols-5 h-16">
+        <div className="max-w-2xl mx-auto grid grid-cols-6 h-16">
           {(
             [
+              ["dashboard", "Painel", BarChart3],
               ["agenda", "Agenda", Calendar],
               ["catalog", "Catálogo", Scissors],
               ["gallery", "Fotos", ImageIcon],
