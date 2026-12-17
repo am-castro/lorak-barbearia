@@ -45,8 +45,58 @@ function ClawDivider() {
 export default function LandingPage() {
   const activeBarbers = getActiveBarbers();
 
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BarberShop",
+    name: BARBERSHOP_INFO.name,
+    description: BARBERSHOP_INFO.mission,
+    url: "https://lorak-barbearia.vercel.app",
+    image: "https://lorak-barbearia.vercel.app/logo-lorak.jpg",
+    priceRange: "$$",
+    address: {
+      "@type": "PostalAddress",
+      streetAddress: "Avenida Heráclito Graça, 718",
+      addressLocality: "Fortaleza",
+      addressRegion: "CE",
+      postalCode: "60140-060",
+      addressCountry: "BR",
+    },
+    openingHoursSpecification: [
+      {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: ["Monday", "Wednesday", "Thursday", "Friday"],
+        opens: "10:00",
+        closes: "18:30",
+      },
+      {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: ["Saturday"],
+        opens: "10:00",
+        closes: "16:00",
+      },
+    ],
+    hasOfferCatalog: {
+      "@type": "OfferCatalog",
+      name: "Serviços Lorak Barbearia",
+      itemListElement: SERVICES.map((s) => ({
+        "@type": "Offer",
+        priceCurrency: "BRL",
+        price: (s.priceCents / 100).toFixed(2),
+        itemOffered: {
+          "@type": "Service",
+          name: s.name,
+          description: s.description,
+        },
+      })),
+    },
+  };
+
   return (
     <div className="min-h-screen flex flex-col">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       {/* Faixa sutil tricolor Barber Pole no topo */}
       <div className="h-1 w-full bg-gradient-to-r from-red-600 via-white to-blue-600 opacity-80" />
 

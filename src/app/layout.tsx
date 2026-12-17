@@ -13,12 +13,66 @@ const oswald = Oswald({
   variable: "--font-oswald",
 });
 
+const SITE_URL = "https://lorak-barbearia.vercel.app";
+
 export const metadata: Metadata = {
-  title: "Lorak Barbearia | Agendamento Online — Fortaleza/CE",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: "Lorak Barbearia | Corte, Fade & Barba no Centro de Fortaleza - CE",
+    template: "%s | Lorak Barbearia",
+  },
   description:
-    "Somos especialistas em corte e barba, do clássico ao moderno (Fade). Agende seu horário pelo telefone em segundos na Lorak Barbearia, Centro, Fortaleza - CE.",
+    "Lorak Barbearia na Av. Heráclito Graça, 718 — Centro, Fortaleza/CE. Especialistas em corte clássico, Fade e barba na navalha. Agende online sem login pelo telefone.",
+  keywords: [
+    "Lorak Barbearia",
+    "barbearia Fortaleza",
+    "barbearia Centro Fortaleza",
+    "corte fade Fortaleza",
+    "barba na navalha Fortaleza",
+    "agendamento barbearia Fortaleza",
+    "Avenida Heráclito Graça 718",
+  ],
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    url: SITE_URL,
+    siteName: "Lorak Barbearia",
+    title: "Lorak Barbearia | Corte, Fade & Barba — Fortaleza/CE",
+    description:
+      "Especialistas em corte e barba, do clássico ao moderno (Fade). Agende seu horário online em segundos apenas com seu telefone.",
+    images: [
+      {
+        url: "/logo-lorak.jpg",
+        width: 800,
+        height: 800,
+        alt: "Logo Lorak Barbearia — Fortaleza CE",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Lorak Barbearia | Agendamento Online — Fortaleza/CE",
+    description:
+      "Especialistas em corte clássico, Fade e barba na navalha no Centro de Fortaleza. Agende sem login.",
+    images: ["/logo-lorak.jpg"],
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
   icons: {
     icon: "/logo-lorak.jpg",
+    apple: "/logo-lorak.jpg",
   },
 };
 
