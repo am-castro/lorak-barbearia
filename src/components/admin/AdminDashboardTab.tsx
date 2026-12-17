@@ -47,6 +47,15 @@ function addDaysIso(isoDate: string, deltaDays: number): string {
 }
 
 const WEEKDAY_LABELS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const WEEKDAY_FULL_LABELS = [
+  "Domingo",
+  "Segunda-feira",
+  "Terça-feira",
+  "Quarta-feira",
+  "Quinta-feira",
+  "Sexta-feira",
+  "Sábado",
+];
 
 export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
@@ -61,6 +70,7 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
   const [customEnd, setCustomEnd] = useState<string>(() =>
     getFortalezaNow().dateStr
   );
+  const [selectedWeekday, setSelectedWeekday] = useState<number | null>(null);
 
   // Base de clientes busca & modal
   const [customerSearch, setCustomerSearch] = useState("");
@@ -237,33 +247,43 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
   const uniqueClientsCount = loyalClients.length;
   const returningClientsCount = loyalClients.filter((c) => c.cuts >= 2).length;
 
-  // Movimento por dia da semana
+  // Movimento por dia da semana (agrupando os agendamentos por dia da semana)
   const weekdayStats = useMemo(() => {
-    const counts = [0, 0, 0, 0, 0, 0, 0];
+    const groups: AppointmentRecord[][] = [[], [], [], [], [], [], []];
     for (const a of confirmedInPeriod) {
       const dow = new Date(`${a.date}T12:00:00Z`).getUTCDay();
-      counts[dow] += 1;
+      groups[dow].push(a);
     }
-    const max = Math.max(1, ...counts);
-    return counts.map((count, idx) => ({
+    const max = Math.max(1, ...groups.map((g) => g.length));
+    return groups.map((items, idx) => ({
+      dayOfWeek: idx,
       label: WEEKDAY_LABELS[idx],
-      count,
-      pct: Math.round((count / max) * 100),
+      fullLabel: WEEKDAY_FULL_LABELS[idx],
+      count: items.length,
+      pct: Math.round((items.length / max) * 100),
+      appointments: items.sort((a, b) =>
+        `${b.date}T${b.startTime}`.localeCompare(`${a.date}T${a.startTime}`)
+      ),
     }));
   }, [confirmedInPeriod]);
 
-  // Horários de pico
-  const peakHours = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const a of confirmedInPeriod) {
-      const hour = a.startTime.slice(0, 2) + ":00";
-      map.set(hour, (map.get(hour) ?? 0) + 1);
-    }
-    return Array.from(map.entries())
-      .map(([hour, count]) => ({ hour, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 4);
-  }, [confirmedInPeriod]);
+  const busiestDay = useMemo(() => {
+    const nonZero = weekdayStats.filter((d) => d.count > 0);
+    if (nonZero.length === 0) return null;
+    return nonZero.reduce((best, cur) => (cur.count > best.count ? cur : best));
+  }, [weekdayStats]);
+
+  const quietestOpenDay = useMemo(() => {
+    // Entre dias úteis de atendimento (Seg, Qua, Qui, Sex, Sáb)
+    const openDays = weekdayStats.filter((d) =>
+      [1, 3, 4, 5, 6].includes(d.dayOfWeek)
+    );
+    if (openDays.length === 0) return null;
+    return openDays.reduce((min, cur) => (cur.count < min.count ? cur : min));
+  }, [weekdayStats]);
+
+  const selectedWeekdayData =
+    selectedWeekday !== null ? weekdayStats[selectedWeekday] : null;
 
   // Total histórico de cortes por telefone (para base de clientes)
   const lifetimeCutsByPhone = useMemo(() => {
@@ -569,55 +589,139 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
         )}
       </section>
 
-      {/* Movimento por Dia da Semana + Horários de Pico */}
+      {/* Movimento por Dia da Semana (clicável para inspecionar os horários usados) */}
       <section
         className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-4 animate-fade-in-up"
         style={{ animationDelay: "310ms" }}
       >
-        <div className="flex items-center gap-2">
-          <Clock className="w-4 h-4 text-orange-400" />
-          <h3 className="font-display text-lg uppercase tracking-wide text-white">
-            Dias &amp; Horários de Pico
-          </h3>
-        </div>
-
-        <div className="grid grid-cols-7 gap-2 items-end h-28 pt-2">
-          {weekdayStats.map((day, idx) => (
-            <div key={day.label} className="flex flex-col items-center gap-1.5 h-full justify-end">
-              <span className="text-[10px] font-bold text-orange-300">
-                {day.count > 0 ? day.count : ""}
-              </span>
-              <div className="w-full flex-1 flex items-end justify-center">
-                <div
-                  className={`w-full max-w-[26px] rounded-t-lg animate-bar-y ${
-                    day.count > 0
-                      ? "bg-gradient-to-t from-orange-600 to-amber-400"
-                      : "bg-zinc-900"
-                  }`}
-                  style={{
-                    height: `${day.count > 0 ? Math.max(16, day.pct) : 8}%`,
-                    animationDelay: `${idx * 60}ms`,
-                  }}
-                />
-              </div>
-              <span className="text-[10px] text-zinc-400 font-medium">
-                {day.label}
-              </span>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-orange-400" />
+              <h3 className="font-display text-lg uppercase tracking-wide text-white">
+                Movimento por Dia da Semana
+              </h3>
             </div>
-          ))}
+            <p className="text-[11px] text-zinc-400 mt-0.5">
+              Toque em uma barra para ver os horários agendados naquele dia.
+            </p>
+          </div>
         </div>
 
-        {peakHours.length > 0 && (
-          <div className="pt-2 border-t border-zinc-800/80 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-zinc-400">Mais disputados:</span>
-            {peakHours.map((h) => (
-              <span
-                key={h.hour}
-                className="px-2.5 py-1 rounded-full bg-orange-500/15 border border-orange-500/30 text-[11px] font-bold text-orange-300"
-              >
-                {h.hour} ({h.count}x)
+        {(busiestDay || quietestOpenDay) && totalCuts > 0 && (
+          <div className="flex flex-wrap gap-2 text-[11px]">
+            {busiestDay && (
+              <span className="px-2.5 py-1 rounded-full bg-orange-500/15 border border-orange-500/35 text-orange-300 font-semibold">
+                Mais disputado: <strong>{busiestDay.fullLabel}</strong> ({busiestDay.count})
               </span>
-            ))}
+            )}
+            {quietestOpenDay && quietestOpenDay.dayOfWeek !== busiestDay?.dayOfWeek && (
+              <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-semibold">
+                Mais livre: <strong>{quietestOpenDay.fullLabel}</strong> ({quietestOpenDay.count})
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="grid grid-cols-7 gap-1.5 items-end h-32 pt-2">
+          {weekdayStats.map((day, idx) => {
+            const isSelected = selectedWeekday === day.dayOfWeek;
+            return (
+              <button
+                key={day.label}
+                type="button"
+                onClick={() =>
+                  setSelectedWeekday((curr) =>
+                    curr === day.dayOfWeek ? null : day.dayOfWeek
+                  )
+                }
+                className={`flex flex-col items-center gap-1.5 h-full justify-end rounded-xl p-1 transition cursor-pointer ${
+                  isSelected
+                    ? "bg-orange-500/15 ring-1 ring-orange-500/60"
+                    : "hover:bg-zinc-900/70"
+                }`}
+              >
+                <span
+                  className={`text-[10px] font-bold ${
+                    isSelected ? "text-orange-300" : "text-orange-400/90"
+                  }`}
+                >
+                  {day.count > 0 ? day.count : "0"}
+                </span>
+                <div className="w-full flex-1 flex items-end justify-center">
+                  <div
+                    className={`w-full max-w-[26px] rounded-t-lg animate-bar-y transition ${
+                      day.count > 0
+                        ? isSelected
+                          ? "bg-gradient-to-t from-orange-500 to-amber-300 shadow-md shadow-orange-500/30"
+                          : "bg-gradient-to-t from-orange-600 to-amber-400"
+                        : "bg-zinc-800/80"
+                    }`}
+                    style={{
+                      height: `${day.count > 0 ? Math.max(18, day.pct) : 8}%`,
+                      animationDelay: `${idx * 60}ms`,
+                    }}
+                  />
+                </div>
+                <span
+                  className={`text-[10px] font-semibold ${
+                    isSelected ? "text-white" : "text-zinc-400"
+                  }`}
+                >
+                  {day.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Detalhe dos agendamentos do dia da semana clicado */}
+        {selectedWeekdayData && (
+          <div className="pt-3 border-t border-zinc-800/80 space-y-2.5 animate-fade-in-up">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-orange-300">
+                {selectedWeekdayData.fullLabel} — {selectedWeekdayData.count}{" "}
+                {selectedWeekdayData.count === 1 ? "agendamento" : "agendamentos"}
+              </p>
+              <button
+                type="button"
+                onClick={() => setSelectedWeekday(null)}
+                className="text-zinc-400 hover:text-white p-1 cursor-pointer"
+                aria-label="Fechar detalhes do dia"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {selectedWeekdayData.appointments.length === 0 ? (
+              <p className="text-xs text-zinc-500 bg-zinc-900/50 rounded-xl p-3 text-center">
+                Nenhum agendamento registrado em {selectedWeekdayData.fullLabel} neste período.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                {selectedWeekdayData.appointments.map((appt) => {
+                  const savedCustomer = customersMap.get(appt.phone);
+                  return (
+                    <div
+                      key={appt.id}
+                      className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-white truncate">
+                          {savedCustomer?.name || appt.customerName}
+                        </p>
+                        <p className="text-[11px] text-zinc-400 truncate">
+                          {appt.serviceName} • {formatShortDateBR(appt.date)}
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-300 font-bold shrink-0">
+                        {appt.startTime} – {appt.endTime}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </section>
