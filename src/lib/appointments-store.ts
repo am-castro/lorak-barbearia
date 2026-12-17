@@ -12,11 +12,8 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import {
-  getActiveBarbers,
-  getBarberById,
-  getServiceById,
-} from "@/config/barbershop";
+import { BARBERSHOP_INFO } from "@/config/barbershop";
+import { getCatalog } from "@/lib/catalog-store";
 import { getFirestoreDb, isFirebaseConfigured } from "@/lib/firebase";
 import { isValidBrazilianPhone, normalizePhone } from "@/lib/phone";
 import {
@@ -158,7 +155,22 @@ export async function createAppointment(
     throw new Error("Informe seu nome para o agendamento.");
   }
 
-  const service = getServiceById(input.serviceId);
+  const [settings, catalog] = await Promise.all([
+    getScheduleSettings(),
+    getCatalog(),
+  ]);
+
+  const service =
+    catalog.services.find((s) => s.id === input.serviceId) ??
+    (catalog.services.length === 0
+      ? {
+          id: "geral",
+          name: "Atendimento",
+          durationMinutes: 30,
+          priceCents: 0,
+        }
+      : undefined);
+
   if (!service) {
     throw new Error("Serviço inválido.");
   }
@@ -171,21 +183,26 @@ export async function createAppointment(
     throw new Error("Horário inválido.");
   }
 
-  const settings = await getScheduleSettings();
   const schedule = getScheduleForDate(input.date, settings);
   if (!schedule.open || !schedule.close) {
     throw new Error("A barbearia está fechada nesta data.");
   }
 
-  const activeBarbers = getActiveBarbers();
-  if (activeBarbers.length === 0) {
-    throw new Error("Nenhum profissional disponível no momento.");
-  }
+  const activeBarbers = catalog.barbers.filter((b) => b.active);
+  const activeBarberIds = activeBarbers.map((b) => b.id);
 
   const requestedBarberId =
-    activeBarbers.length === 1 ? activeBarbers[0].id : input.barberId || "any";
+    activeBarbers.length === 0
+      ? "geral"
+      : activeBarbers.length === 1
+        ? activeBarbers[0].id
+        : input.barberId || "any";
 
-  if (requestedBarberId !== "any" && !getBarberById(requestedBarberId)) {
+  if (
+    activeBarbers.length > 0 &&
+    requestedBarberId !== "any" &&
+    !activeBarbers.some((b) => b.id === requestedBarberId)
+  ) {
     throw new Error("Profissional selecionado não encontrado.");
   }
 
@@ -195,7 +212,8 @@ export async function createAppointment(
     service.durationMinutes,
     existingForDate,
     requestedBarberId,
-    settings
+    settings,
+    activeBarberIds
   );
 
   const chosenSlot = slots.find((s) => s.time === input.startTime);
@@ -206,7 +224,11 @@ export async function createAppointment(
   }
 
   const assignedBarberId = chosenSlot.availableBarberIds[0];
-  const assignedBarber = getBarberById(assignedBarberId) ?? activeBarbers[0];
+  const assignedBarber =
+    activeBarbers.find((b) => b.id === assignedBarberId) ??
+    (activeBarbers.length > 0
+      ? activeBarbers[0]
+      : { id: "geral", name: BARBERSHOP_INFO.name });
 
   const startMin = timeToMinutes(input.startTime);
   const endTime = minutesToTime(startMin + service.durationMinutes);

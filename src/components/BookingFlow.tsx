@@ -17,9 +17,8 @@ import {
 } from "lucide-react";
 import {
   BARBERSHOP_INFO,
-  SERVICES,
   formatPriceBRL,
-  getActiveBarbers,
+  type BarberProfile,
   type ServiceItem,
 } from "@/config/barbershop";
 import type { AppointmentRecord } from "@/lib/appointments-store";
@@ -51,17 +50,17 @@ export function BookingFlow({
   onBookingCreated,
   onGoToMyAppointments,
 }: BookingFlowProps) {
-  const activeBarbers = useMemo(() => getActiveBarbers(), []);
-  const hasSingleBarber = activeBarbers.length === 1;
+  const [catalogLoading, setCatalogLoading] = useState<boolean>(true);
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [activeBarbers, setActiveBarbers] = useState<BarberProfile[]>([]);
   const [upcomingDates, setUpcomingDates] = useState<AvailableDateOption[]>([]);
 
-  // Nenhum item pré-selecionado por padrão (exceto se vier ?service= da landing page)
-  const [selectedService, setSelectedService] = useState<ServiceItem | null>(
-    () => (initialServiceId ? SERVICES.find((s) => s.id === initialServiceId) ?? null : null)
-  );
-  const [selectedBarberId, setSelectedBarberId] = useState<string>(
-    hasSingleBarber ? activeBarbers[0].id : ""
-  );
+  const hasServices = services.length > 0;
+  const hasBarbers = activeBarbers.length > 0;
+  const hasSingleBarber = activeBarbers.length === 1;
+
+  const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
+  const [selectedBarberId, setSelectedBarberId] = useState<string>("");
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [slots, setSlots] = useState<TimeSlotOption[]>([]);
   const [loadingSlots, setLoadingSlots] = useState<boolean>(false);
@@ -71,26 +70,26 @@ export function BookingFlow({
   const [customerName, setCustomerName] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
 
-  const [highlightStep, setHighlightStep] = useState<number | null>(null);
+  const [highlightStep, setHighlightStep] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [confirmedAppointment, setConfirmedAppointment] =
     useState<AppointmentRecord | null>(null);
 
-  const step2Ref = useRef<HTMLElement | null>(null);
-  const step3Ref = useRef<HTMLElement | null>(null);
-  const step4Ref = useRef<HTMLElement | null>(null);
+  const barberRef = useRef<HTMLElement | null>(null);
+  const dateRef = useRef<HTMLElement | null>(null);
+  const formRef = useRef<HTMLElement | null>(null);
   const slotsRef = useRef<HTMLDivElement | null>(null);
   const confirmationRef = useRef<HTMLDivElement | null>(null);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  function smoothScrollTo(el: HTMLElement | null, stepNum?: number) {
+  function smoothScrollTo(el: HTMLElement | null, key?: string) {
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "start" });
-    if (stepNum) {
-      setHighlightStep(stepNum);
+    if (key) {
+      setHighlightStep(key);
       setTimeout(() => {
-        setHighlightStep((curr) => (curr === stepNum ? null : curr));
+        setHighlightStep((curr) => (curr === key ? null : curr));
       }, 900);
     }
   }
@@ -101,7 +100,7 @@ export function BookingFlow({
     };
   }, []);
 
-  // Scroll automático garantido até a área de "Agendamento Confirmado!" após renderizar
+  // Scroll automático garantido até a área de "Agendamento Solicitado!"
   useEffect(() => {
     if (!confirmedAppointment) return;
     const t = setTimeout(() => {
@@ -113,18 +112,73 @@ export function BookingFlow({
     return () => clearTimeout(t);
   }, [confirmedAppointment]);
 
-  // Carrega datas abertas (usando horários dinâmicos do Firestore) e restaura telefone/nome salvos
+  // Carrega catálogo dinâmico (/api/catalog) e configurações de horário (/api/settings)
   useEffect(() => {
     let active = true;
-    setUpcomingDates(getUpcomingOpenDates(21));
-    fetch("/api/settings", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (active && data?.settings) {
-          setUpcomingDates(getUpcomingOpenDates(21, data.settings));
+
+    async function loadInitial() {
+      setCatalogLoading(true);
+      try {
+        const [catalogRes, settingsRes] = await Promise.all([
+          fetch("/api/catalog", { cache: "no-store" }),
+          fetch("/api/settings", { cache: "no-store" }),
+        ]);
+
+        if (!active) return;
+
+        if (catalogRes.ok) {
+          const catData = await catalogRes.json();
+          const loadedServices: ServiceItem[] = Array.isArray(catData.services)
+            ? catData.services
+            : [];
+          const loadedBarbers: BarberProfile[] = Array.isArray(catData.barbers)
+            ? catData.barbers.filter((b: BarberProfile) => b.active)
+            : [];
+
+          setServices(loadedServices);
+          setActiveBarbers(loadedBarbers);
+
+          if (loadedBarbers.length === 1) {
+            setSelectedBarberId(loadedBarbers[0].id);
+          }
+
+          if (initialServiceId && loadedServices.length > 0) {
+            const found = loadedServices.find((s) => s.id === initialServiceId);
+            if (found) {
+              setSelectedService(found);
+              setTimeout(() => {
+                if (loadedBarbers.length > 0) {
+                  smoothScrollTo(barberRef.current, "barber");
+                  if (loadedBarbers.length === 1) {
+                    scrollTimerRef.current = setTimeout(() => {
+                      smoothScrollTo(dateRef.current, "date");
+                    }, 700);
+                  }
+                } else {
+                  smoothScrollTo(dateRef.current, "date");
+                }
+              }, 200);
+            }
+          }
         }
-      })
-      .catch(() => {});
+
+        if (settingsRes.ok) {
+          const setData = await settingsRes.json();
+          setUpcomingDates(getUpcomingOpenDates(21, setData?.settings));
+        } else {
+          setUpcomingDates(getUpcomingOpenDates(21));
+        }
+      } catch {
+        if (active) {
+          setUpcomingDates(getUpcomingOpenDates(21));
+        }
+      } finally {
+        if (active) setCatalogLoading(false);
+      }
+    }
+
+    loadInitial();
+
     try {
       const savedPhone = localStorage.getItem(PHONE_STORAGE_KEY);
       const savedName = localStorage.getItem(NAME_STORAGE_KEY);
@@ -133,34 +187,29 @@ export function BookingFlow({
     } catch {
       // ignore storage errors
     }
+
     return () => {
       active = false;
     };
-  }, []);
-
-  // Se chegou pela landing page com ?service=, faz scroll suave para os próximos passos
-  useEffect(() => {
-    if (!initialServiceId || !selectedService) return;
-    const t = setTimeout(() => {
-      smoothScrollTo(step2Ref.current, 2);
-      if (hasSingleBarber) {
-        scrollTimerRef.current = setTimeout(() => {
-          smoothScrollTo(step3Ref.current, 3);
-        }, 700);
-      }
-    }, 250);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialServiceId]);
 
-  // Busca horários disponíveis quando data + serviço + barbeiro estiverem selecionados
+  // Busca horários disponíveis quando data (+ serviço se houver + barbeiro se houver) estiverem escolhidos
   useEffect(() => {
-    if (!selectedDate || !selectedService) {
+    if (!selectedDate) {
       setSlots([]);
       return;
     }
-    const resolvedBarberId = hasSingleBarber ? activeBarbers[0].id : selectedBarberId;
-    if (!resolvedBarberId) {
+    if (hasServices && !selectedService) {
+      setSlots([]);
+      return;
+    }
+    const resolvedBarberId = !hasBarbers
+      ? "geral"
+      : hasSingleBarber
+        ? activeBarbers[0].id
+        : selectedBarberId;
+
+    if (hasBarbers && !resolvedBarberId) {
       setSlots([]);
       return;
     }
@@ -174,7 +223,7 @@ export function BookingFlow({
       try {
         const params = new URLSearchParams({
           date: selectedDate,
-          serviceId: selectedService!.id,
+          serviceId: selectedService?.id ?? "geral",
           barberId: resolvedBarberId,
         });
         const res = await fetch(`/api/availability?${params.toString()}`, {
@@ -205,7 +254,15 @@ export function BookingFlow({
     return () => {
       cancelled = true;
     };
-  }, [selectedDate, selectedService, selectedBarberId, hasSingleBarber, activeBarbers]);
+  }, [
+    selectedDate,
+    selectedService,
+    selectedBarberId,
+    hasServices,
+    hasBarbers,
+    hasSingleBarber,
+    activeBarbers,
+  ]);
 
   const availableSlotsCount = useMemo(
     () => slots.filter((s) => s.available).length,
@@ -219,13 +276,16 @@ export function BookingFlow({
 
     if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
 
-    // Passo 1 -> renderiza e faz scroll suave até Passo 2 (Karol já selecionada) e depois Passo 3
     setTimeout(() => {
-      smoothScrollTo(step2Ref.current, 2);
-      if (hasSingleBarber) {
-        scrollTimerRef.current = setTimeout(() => {
-          smoothScrollTo(step3Ref.current, 3);
-        }, 700);
+      if (hasBarbers) {
+        smoothScrollTo(barberRef.current, "barber");
+        if (hasSingleBarber) {
+          scrollTimerRef.current = setTimeout(() => {
+            smoothScrollTo(dateRef.current, "date");
+          }, 700);
+        }
+      } else {
+        smoothScrollTo(dateRef.current, "date");
       }
     }, 60);
   }
@@ -235,7 +295,7 @@ export function BookingFlow({
     setSelectedTime("");
     setErrorMsg("");
     setTimeout(() => {
-      smoothScrollTo(step3Ref.current, 3);
+      smoothScrollTo(dateRef.current, "date");
     }, 60);
   }
 
@@ -252,7 +312,7 @@ export function BookingFlow({
     setSelectedTime(time);
     setErrorMsg("");
     setTimeout(() => {
-      smoothScrollTo(step4Ref.current, 4);
+      smoothScrollTo(formRef.current, "form");
     }, 60);
   }
 
@@ -260,8 +320,8 @@ export function BookingFlow({
     e.preventDefault();
     setErrorMsg("");
 
-    if (!selectedService || !selectedDate || !selectedTime) {
-      setErrorMsg("Escolha o serviço, a data e o horário para confirmar.");
+    if ((hasServices && !selectedService) || !selectedDate || !selectedTime) {
+      setErrorMsg("Preencha as etapas anteriores para continuar.");
       return;
     }
 
@@ -271,7 +331,7 @@ export function BookingFlow({
     }
 
     if (customerName.trim().length < 2) {
-      setErrorMsg("Informe seu nome para concluirmos o agendamento.");
+      setErrorMsg("Informe seu nome para concluirmos a solicitação.");
       return;
     }
 
@@ -284,8 +344,12 @@ export function BookingFlow({
         body: JSON.stringify({
           phone: normalized,
           customerName: customerName.trim(),
-          serviceId: selectedService.id,
-          barberId: hasSingleBarber ? activeBarbers[0].id : selectedBarberId,
+          serviceId: selectedService?.id ?? "geral",
+          barberId: !hasBarbers
+            ? "geral"
+            : hasSingleBarber
+              ? activeBarbers[0].id
+              : selectedBarberId,
           date: selectedDate,
           startTime: selectedTime,
           notes: notes.trim(),
@@ -294,7 +358,7 @@ export function BookingFlow({
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "Não foi possível concluir o agendamento.");
+        throw new Error(data.error || "Não foi possível enviar a solicitação.");
       }
 
       try {
@@ -309,7 +373,7 @@ export function BookingFlow({
       onBookingCreated?.(created);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Erro ao criar agendamento."
+        err instanceof Error ? err.message : "Erro ao solicitar agendamento."
       );
     } finally {
       setSubmitting(false);
@@ -319,12 +383,22 @@ export function BookingFlow({
   function handleReset() {
     setConfirmedAppointment(null);
     setSelectedService(null);
+    if (!hasSingleBarber) setSelectedBarberId("");
     setSelectedDate("");
     setSelectedTime("");
     setSlots([]);
     setNotes("");
     setErrorMsg("");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  if (catalogLoading) {
+    return (
+      <div className="rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-10 flex items-center justify-center gap-2.5 text-sm text-zinc-400">
+        <Loader2 className="w-5 h-5 animate-spin text-orange-500" />
+        Carregando agenda...
+      </div>
+    );
   }
 
   if (confirmedAppointment) {
@@ -342,7 +416,7 @@ export function BookingFlow({
               Agendamento Solicitado!
             </h2>
             <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-              Sua solicitação foi enviada para a {confirmedAppointment.barberName}. Assim que aprovada, você receberá confirmação — em caso de cancelamento ou ajuste, entraremos em contato pelo WhatsApp.
+              Sua solicitação foi enviada para {confirmedAppointment.barberName}. Assim que aprovada, você receberá confirmação — em caso de cancelamento ou ajuste, entraremos em contato pelo WhatsApp.
             </p>
           </div>
         </div>
@@ -355,9 +429,11 @@ export function BookingFlow({
                 {confirmedAppointment.serviceName}
               </p>
             </div>
-            <span className="text-base font-bold text-orange-400">
-              {formatPriceBRL(confirmedAppointment.priceCents)}
-            </span>
+            {confirmedAppointment.priceCents > 0 && (
+              <span className="text-base font-bold text-orange-400">
+                {formatPriceBRL(confirmedAppointment.priceCents)}
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -438,72 +514,86 @@ export function BookingFlow({
     );
   }
 
-  const showStep2And3 = selectedService !== null;
-  const showStep3 = showStep2And3 && (hasSingleBarber || selectedBarberId !== "");
-  const showStep4 = showStep3 && selectedDate !== "" && selectedTime !== "";
+  // Numeração dinâmica dos passos conforme as seções realmente existentes
+  let stepCounter = 0;
+  const serviceStepNum = hasServices ? ++stepCounter : 0;
+  const barberStepNum = hasBarbers ? ++stepCounter : 0;
+  const dateStepNum = ++stepCounter;
+  const formStepNum = ++stepCounter;
+
+  const serviceReady = !hasServices || selectedService !== null;
+  const barberReady = !hasBarbers || hasSingleBarber || selectedBarberId !== "";
+
+  const showBarberSection = hasBarbers && serviceReady;
+  const showDateSection = serviceReady && barberReady;
+  const showFormSection = showDateSection && selectedDate !== "" && selectedTime !== "";
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {/* STEP 1: SERVIÇO (sempre visível) */}
-      <section className="scroll-mt-20 rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-4 sm:p-6 space-y-3.5">
-        <div className="flex items-center gap-2.5">
-          <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
-            1
-          </span>
-          <h2 className="font-display text-lg uppercase tracking-wide text-white">
-            Escolha o Serviço
-          </h2>
-        </div>
+      {/* SERVIÇOS — só aparece se houver serviços cadastrados no admin */}
+      {hasServices && (
+        <section className="scroll-mt-20 rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-4 sm:p-6 space-y-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
+              {serviceStepNum}
+            </span>
+            <h2 className="font-display text-lg uppercase tracking-wide text-white">
+              Escolha o Serviço
+            </h2>
+          </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {SERVICES.map((service) => {
-            const isSelected = selectedService?.id === service.id;
-            return (
-              <button
-                key={service.id}
-                type="button"
-                onClick={() => handleSelectService(service)}
-                className={`text-left rounded-xl p-3.5 border transition cursor-pointer ${
-                  isSelected
-                    ? "border-orange-500 bg-orange-500/10 shadow-md shadow-orange-950/30"
-                    : "border-zinc-800 bg-zinc-900/60 hover:border-zinc-700"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Scissors
-                      className={`w-4 h-4 shrink-0 ${
-                        isSelected ? "text-orange-400" : "text-zinc-500"
-                      }`}
-                    />
-                    <span className="font-semibold text-sm text-white">
-                      {service.name}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {services.map((service) => {
+              const isSelected = selectedService?.id === service.id;
+              return (
+                <button
+                  key={service.id}
+                  type="button"
+                  onClick={() => handleSelectService(service)}
+                  className={`text-left rounded-xl p-3.5 border transition cursor-pointer ${
+                    isSelected
+                      ? "border-orange-500 bg-orange-500/10 shadow-md shadow-orange-950/30"
+                      : "border-zinc-800 bg-zinc-900/60 hover:border-zinc-700"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Scissors
+                        className={`w-4 h-4 shrink-0 ${
+                          isSelected ? "text-orange-400" : "text-zinc-500"
+                        }`}
+                      />
+                      <span className="font-semibold text-sm text-white">
+                        {service.name}
+                      </span>
+                    </div>
+                    {service.priceCents > 0 && (
+                      <span className="text-sm font-bold text-orange-400 shrink-0">
+                        {formatPriceBRL(service.priceCents)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 mt-2 text-xs text-zinc-400">
+                    <span className="line-clamp-1">{service.description}</span>
+                    <span className="inline-flex items-center gap-1 shrink-0 text-zinc-500">
+                      <Clock className="w-3 h-3" />
+                      {service.durationMinutes}m
                     </span>
                   </div>
-                  <span className="text-sm font-bold text-orange-400 shrink-0">
-                    {formatPriceBRL(service.priceCents)}
-                  </span>
-                </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
-                <div className="flex items-center justify-between gap-2 mt-2 text-xs text-zinc-400">
-                  <span className="line-clamp-1">{service.description}</span>
-                  <span className="inline-flex items-center gap-1 shrink-0 text-zinc-500">
-                    <Clock className="w-3 h-3" />
-                    {service.durationMinutes}m
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* STEP 2: PROFISSIONAL (aparece após escolher o serviço) */}
-      {showStep2And3 && (
+      {/* PROFISSIONAL — só aparece se houver barbeiros ativos cadastrados no admin */}
+      {showBarberSection && (
         <section
-          ref={step2Ref}
+          ref={barberRef}
           className={`scroll-mt-20 rounded-2xl border bg-zinc-950/80 p-4 sm:p-6 space-y-3.5 transition duration-500 ${
-            highlightStep === 2
+            highlightStep === "barber"
               ? "border-orange-500 ring-2 ring-orange-500/30"
               : "border-zinc-800/90"
           }`}
@@ -511,7 +601,7 @@ export function BookingFlow({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
-                2
+                {barberStepNum}
               </span>
               <h2 className="font-display text-lg uppercase tracking-wide text-white">
                 Profissional
@@ -521,7 +611,7 @@ export function BookingFlow({
             {hasSingleBarber && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                 <UserCheck className="w-3.5 h-3.5" />
-                Já selecionada
+                Já selecionado
               </span>
             )}
           </div>
@@ -609,19 +699,19 @@ export function BookingFlow({
         </section>
       )}
 
-      {/* STEP 3: DATA E HORÁRIO (aparece após serviço + profissional) */}
-      {showStep3 && (
+      {/* DATA E HORÁRIO */}
+      {showDateSection && (
         <section
-          ref={step3Ref}
+          ref={dateRef}
           className={`scroll-mt-20 rounded-2xl border bg-zinc-950/80 p-4 sm:p-6 space-y-4 transition duration-500 ${
-            highlightStep === 3
+            highlightStep === "date"
               ? "border-orange-500 ring-2 ring-orange-500/30"
               : "border-zinc-800/90"
           }`}
         >
           <div className="flex items-center gap-2.5">
             <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
-              3
+              {dateStepNum}
             </span>
             <h2 className="font-display text-lg uppercase tracking-wide text-white">
               Data e Horário
@@ -704,19 +794,19 @@ export function BookingFlow({
         </section>
       )}
 
-      {/* STEP 4: DADOS DO CLIENTE (aparece somente após escolher data e horário) */}
-      {showStep4 && (
+      {/* DADOS DO CLIENTE */}
+      {showFormSection && (
         <section
-          ref={step4Ref}
+          ref={formRef}
           className={`scroll-mt-20 rounded-2xl border bg-zinc-950/80 p-4 sm:p-6 space-y-4 transition duration-500 ${
-            highlightStep === 4
+            highlightStep === "form"
               ? "border-orange-500 ring-2 ring-orange-500/30"
               : "border-zinc-800/90"
           }`}
         >
           <div className="flex items-center gap-2.5">
             <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
-              4
+              {formStepNum}
             </span>
             <h2 className="font-display text-lg uppercase tracking-wide text-white">
               Confirmar com seu Telefone
@@ -795,12 +885,19 @@ export function BookingFlow({
 
           <div className="pt-2 border-t border-zinc-800/80 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="text-xs text-zinc-400">
-              <p className="text-zinc-200 font-medium">
-                {selectedService.name} •{" "}
-                <span className="text-orange-400 font-bold">
-                  {formatPriceBRL(selectedService.priceCents)}
-                </span>
-              </p>
+              {selectedService && (
+                <p className="text-zinc-200 font-medium">
+                  {selectedService.name}
+                  {selectedService.priceCents > 0 && (
+                    <>
+                      {" "}•{" "}
+                      <span className="text-orange-400 font-bold">
+                        {formatPriceBRL(selectedService.priceCents)}
+                      </span>
+                    </>
+                  )}
+                </p>
+              )}
               <p>
                 {formatDateBR(selectedDate)} às {selectedTime}
               </p>

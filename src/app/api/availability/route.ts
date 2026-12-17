@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getActiveBarbers, getServiceById } from "@/config/barbershop";
 import {
   getStorageMode,
   listAppointmentsByDate,
 } from "@/lib/appointments-store";
+import { getCatalog } from "@/lib/catalog-store";
 import { generateTimeSlots, getScheduleForDate } from "@/lib/schedule";
 import { getScheduleSettings } from "@/lib/settings-store";
 
@@ -21,7 +21,22 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const service = getServiceById(serviceId);
+    const [settings, catalog] = await Promise.all([
+      getScheduleSettings(),
+      getCatalog(),
+    ]);
+
+    const service =
+      catalog.services.find((s) => s.id === serviceId) ??
+      (catalog.services.length === 0
+        ? {
+            id: "geral",
+            name: "Atendimento",
+            durationMinutes: 30,
+            priceCents: 0,
+          }
+        : undefined);
+
     if (!service) {
       return NextResponse.json(
         { error: "Serviço não encontrado." },
@@ -29,7 +44,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const settings = await getScheduleSettings();
     const schedule = getScheduleForDate(date, settings);
     if (!schedule.open || !schedule.close) {
       return NextResponse.json({
@@ -40,9 +54,14 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const activeBarbers = getActiveBarbers();
+    const activeBarbers = catalog.barbers.filter((b) => b.active);
+    const activeBarberIds = activeBarbers.map((b) => b.id);
     const resolvedBarberId =
-      activeBarbers.length === 1 ? activeBarbers[0].id : barberId || "any";
+      activeBarbers.length === 0
+        ? "geral"
+        : activeBarbers.length === 1
+          ? activeBarbers[0].id
+          : barberId || "any";
 
     const existing = await listAppointmentsByDate(date);
     const slots = generateTimeSlots(
@@ -50,7 +69,8 @@ export async function GET(request: NextRequest) {
       service.durationMinutes,
       existing,
       resolvedBarberId,
-      settings
+      settings,
+      activeBarberIds
     );
 
     return NextResponse.json({

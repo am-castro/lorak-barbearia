@@ -47,3 +47,4 @@ next-env.d.ts
 admin-app/build/
 admin-app/.dart_tool/
 lorak-admin.apk
+.local-catalog.json

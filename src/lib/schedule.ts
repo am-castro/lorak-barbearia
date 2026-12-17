@@ -203,18 +203,26 @@ export function generateTimeSlots(
   durationMinutes: number,
   existingAppointments: ExistingSlotAppointment[],
   requestedBarberId: string,
-  overrides?: ScheduleOverrides
+  overrides?: ScheduleOverrides,
+  customActiveBarberIds?: string[]
 ): TimeSlotOption[] {
   const schedule = getScheduleForDate(dateStr, overrides);
   if (!schedule.open || !schedule.close) {
     return [];
   }
 
-  const activeBarbers = getActiveBarbers();
+  const activeIds =
+    customActiveBarberIds !== undefined
+      ? customActiveBarberIds
+      : getActiveBarbers().map((b) => b.id);
+
+  // If no barbers are configured at all, use a single virtual "geral" slot track
+  const effectiveBarberIds = activeIds.length > 0 ? activeIds : ["geral"];
+
   const targetBarberIds =
-    requestedBarberId === "any"
-      ? activeBarbers.map((b) => b.id)
-      : activeBarbers.filter((b) => b.id === requestedBarberId).map((b) => b.id);
+    requestedBarberId === "any" || requestedBarberId === "" || activeIds.length === 0
+      ? effectiveBarberIds
+      : effectiveBarberIds.filter((id) => id === requestedBarberId);
 
   if (targetBarberIds.length === 0) {
     return [];
