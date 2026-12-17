@@ -41,11 +41,13 @@ const PHONE_STORAGE_KEY = "lorak_customer_phone";
 const NAME_STORAGE_KEY = "lorak_customer_name";
 
 interface BookingFlowProps {
+  initialServiceId?: string;
   onBookingCreated?: (appointment: AppointmentRecord) => void;
   onGoToMyAppointments?: (phone: string) => void;
 }
 
 export function BookingFlow({
+  initialServiceId,
   onBookingCreated,
   onGoToMyAppointments,
 }: BookingFlowProps) {
@@ -53,7 +55,9 @@ export function BookingFlow({
   const hasSingleBarber = activeBarbers.length === 1;
   const [upcomingDates, setUpcomingDates] = useState<AvailableDateOption[]>([]);
 
-  const [selectedService, setSelectedService] = useState<ServiceItem>(SERVICES[0]);
+  const [selectedService, setSelectedService] = useState<ServiceItem>(
+    () => SERVICES.find((s) => s.id === initialServiceId) ?? SERVICES[0]
+  );
   const [selectedBarberId, setSelectedBarberId] = useState<string>(
     hasSingleBarber ? activeBarbers[0].id : activeBarbers[0]?.id ?? "any"
   );

@@ -2,8 +2,13 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Regras para a coleção de agendamentos da Lorak Barbearia
+    // Regras para agendamentos da Lorak Barbearia
     match /appointments/{appointmentId} {
+      allow read, write: if true;
+    }
+
+    // Regras para galeria de imagens (base64) da Lorak Barbearia
+    match /gallery/{imageId} {
       allow read, write: if true;
     }
   }

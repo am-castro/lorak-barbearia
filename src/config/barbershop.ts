@@ -38,6 +38,25 @@ export const BARBERSHOP_INFO = {
   slotIntervalMinutes: 30,
 };
 
+// Informações do desenvolvedor exibidas no rodapé
+export const DEVELOPER_INFO = {
+  name: "Antonio Marcos Castro",
+  role: "Desenvolvedor Full Stack",
+  githubUrl: "https://github.com/am-castro",
+  githubHandle: "@am-castro",
+  linkedinUrl: "https://www.linkedin.com/in/am-castro",
+  linkedinLabel: "LinkedIn",
+};
+
+export const GALLERY_CATEGORIES = [
+  "Fade",
+  "Barba",
+  "Clássico",
+  "Ambiente",
+] as const;
+
+export type GalleryCategory = (typeof GALLERY_CATEGORIES)[number];
+
 // Horários conforme tabela oficial da Lorak Barbearia
 export const OPENING_HOURS: DaySchedule[] = [
   { dayOfWeek: 1, label: "Segunda-feira", shortLabel: "Seg", open: "10:00", close: "18:30" },

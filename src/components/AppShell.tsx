@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { CalendarCheck, CalendarPlus } from "lucide-react";
 import { BookingFlow } from "@/components/BookingFlow";
 import { MyAppointments } from "@/components/MyAppointments";
@@ -8,8 +9,20 @@ import { MyAppointments } from "@/components/MyAppointments";
 type ActiveTab = "book" | "lookup";
 
 export function AppShell() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("book");
+  const searchParams = useSearchParams();
+  const initialTabParam = searchParams.get("tab");
+  const initialServiceId = searchParams.get("service") ?? undefined;
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>(
+    initialTabParam === "meus-agendamentos" ? "lookup" : "book"
+  );
   const [lookupPhone, setLookupPhone] = useState<string>("");
+
+  useEffect(() => {
+    if (initialTabParam === "meus-agendamentos") {
+      setActiveTab("lookup");
+    }
+  }, [initialTabParam]);
 
   function handleGoToMyAppointments(phone: string) {
     setLookupPhone(phone);
@@ -48,7 +61,10 @@ export function AppShell() {
       </div>
 
       {activeTab === "book" ? (
-        <BookingFlow onGoToMyAppointments={handleGoToMyAppointments} />
+        <BookingFlow
+          initialServiceId={initialServiceId}
+          onGoToMyAppointments={handleGoToMyAppointments}
+        />
       ) : (
         <MyAppointments initialPhone={lookupPhone} />
       )}
