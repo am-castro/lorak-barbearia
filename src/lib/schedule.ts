@@ -229,8 +229,8 @@ export function generateTimeSlots(
   const isToday = dateStr === todayStr;
   const minAllowedStart = isToday ? minutesNow + 15 : 0;
 
-  const confirmedAppointments = existingAppointments.filter(
-    (a) => a.status === "confirmed"
+  const activeAppointments = existingAppointments.filter(
+    (a) => a.status === "confirmed" || a.status === "pending"
   );
 
   const slots: TimeSlotOption[] = [];
@@ -242,7 +242,7 @@ export function generateTimeSlots(
     const freeBarbers = isPast
       ? []
       : targetBarberIds.filter((barberId) => {
-          const barberAppts = confirmedAppointments.filter(
+          const barberAppts = activeAppointments.filter(
             (a) => a.barberId === barberId
           );
           return !barberAppts.some((a) => {

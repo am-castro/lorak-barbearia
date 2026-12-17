@@ -11,14 +11,16 @@ export async function PATCH(
   try {
     const { id } = await context.params;
     const body = await request.json();
+    const validStatuses = ["pending", "confirmed", "rejected", "cancelled"];
     const appointment = await adminUpdateAppointment(id, {
       date: body.date ? String(body.date) : undefined,
       startTime: body.startTime ? String(body.startTime) : undefined,
-      status:
-        body.status === "confirmed" || body.status === "cancelled"
-          ? body.status
-          : undefined,
+      status: validStatuses.includes(body.status) ? body.status : undefined,
       notes: typeof body.notes === "string" ? body.notes : undefined,
+      rejectionReason:
+        typeof body.rejectionReason === "string"
+          ? body.rejectionReason
+          : undefined,
     });
     return NextResponse.json({ appointment });
   } catch (error) {

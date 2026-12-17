@@ -27,7 +27,7 @@ import {
 } from "@/lib/schedule";
 import { getScheduleSettings } from "@/lib/settings-store";
 
-export type AppointmentStatus = "confirmed" | "cancelled";
+export type AppointmentStatus = "pending" | "confirmed" | "rejected" | "cancelled";
 
 export interface AppointmentRecord {
   id: string;
@@ -44,6 +44,7 @@ export interface AppointmentRecord {
   endTime: string; // "HH:MM"
   notes: string;
   status: AppointmentStatus;
+  rejectionReason?: string;
   createdAt: string;
   cancelledAt?: string;
 }
@@ -63,6 +64,7 @@ export interface AdminUpdateAppointmentInput {
   startTime?: string;
   status?: AppointmentStatus;
   notes?: string;
+  rejectionReason?: string;
 }
 
 const COLLECTION_NAME = "appointments";
@@ -223,7 +225,7 @@ export async function createAppointment(
     startTime: input.startTime,
     endTime,
     notes: (input.notes ?? "").trim().slice(0, 240),
-    status: "confirmed",
+    status: "pending",
     createdAt: new Date().toISOString(),
   };
 
@@ -316,14 +318,24 @@ export async function adminUpdateAppointment(
   const nextEndTime = minutesToTime(
     timeToMinutes(nextStartTime) + existing.durationMinutes
   );
+  const allowedStatuses: AppointmentStatus[] = [
+    "pending",
+    "confirmed",
+    "rejected",
+    "cancelled",
+  ];
   const nextStatus: AppointmentStatus =
-    updates.status === "confirmed" || updates.status === "cancelled"
+    updates.status && allowedStatuses.includes(updates.status)
       ? updates.status
       : existing.status;
   const nextNotes =
     typeof updates.notes === "string"
       ? updates.notes.trim().slice(0, 240)
       : existing.notes;
+  const nextRejectionReason =
+    typeof updates.rejectionReason === "string"
+      ? updates.rejectionReason.trim().slice(0, 300)
+      : existing.rejectionReason;
 
   const updated: AppointmentRecord = {
     ...existing,
@@ -332,7 +344,8 @@ export async function adminUpdateAppointment(
     endTime: nextEndTime,
     status: nextStatus,
     notes: nextNotes,
-    ...(nextStatus === "cancelled"
+    ...(nextRejectionReason ? { rejectionReason: nextRejectionReason } : {}),
+    ...(nextStatus === "cancelled" || nextStatus === "rejected"
       ? { cancelledAt: existing.cancelledAt ?? new Date().toISOString() }
       : {}),
   };

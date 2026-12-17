@@ -339,10 +339,10 @@ export function BookingFlow({
           </div>
           <div>
             <h2 className="font-display text-2xl sm:text-3xl uppercase tracking-wide text-white">
-              Agendamento Confirmado!
+              Agendamento Solicitado!
             </h2>
             <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-              Horário reservado na {BARBERSHOP_INFO.name}. Adicione na sua agenda abaixo.
+              Sua solicitação foi enviada para a {confirmedAppointment.barberName}. Assim que aprovada, você receberá confirmação — em caso de cancelamento ou ajuste, entraremos em contato pelo WhatsApp.
             </p>
           </div>
         </div>
@@ -814,12 +814,12 @@ export function BookingFlow({
               {submitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Confirmando...
+                  Enviando...
                 </>
               ) : (
                 <>
                   <Check className="w-4 h-4 stroke-[3]" />
-                  Confirmar Agendamento
+                  Solicitar Agendamento
                 </>
               )}
             </button>

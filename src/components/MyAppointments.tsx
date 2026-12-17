@@ -127,10 +127,14 @@ export function MyAppointments({ initialPhone }: MyAppointmentsProps) {
   }
 
   const upcoming = appointments.filter(
-    (a) => a.status === "confirmed" && !isAppointmentInPast(a.date, a.endTime)
+    (a) =>
+      (a.status === "confirmed" || a.status === "pending") &&
+      !isAppointmentInPast(a.date, a.endTime)
   );
   const pastOrCancelled = appointments.filter(
-    (a) => a.status !== "confirmed" || isAppointmentInPast(a.date, a.endTime)
+    (a) =>
+      (a.status !== "confirmed" && a.status !== "pending") ||
+      isAppointmentInPast(a.date, a.endTime)
   );
 
   return (
@@ -204,9 +208,15 @@ export function MyAppointments({ initialPhone }: MyAppointmentsProps) {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                      Confirmado
-                    </span>
+                    {appt.status === "pending" ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35">
+                        Aguardando aprovação
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                        Aprovado
+                      </span>
+                    )}
                     <span className="text-xs text-zinc-500">
                       {formatPriceBRL(appt.priceCents)}
                     </span>
@@ -283,10 +293,11 @@ export function MyAppointments({ initialPhone }: MyAppointmentsProps) {
           </h3>
           {pastOrCancelled.map((appt) => {
             const isCancelled = appt.status === "cancelled";
+            const isRejected = appt.status === "rejected";
             return (
               <div
                 key={appt.id}
-                className="rounded-xl border border-zinc-800/60 bg-zinc-950/50 p-4 opacity-75 space-y-2"
+                className="rounded-xl border border-zinc-800/60 bg-zinc-950/50 p-4 opacity-80 space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-zinc-300">
@@ -294,12 +305,16 @@ export function MyAppointments({ initialPhone }: MyAppointmentsProps) {
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
-                      isCancelled
+                      isCancelled || isRejected
                         ? "bg-red-500/10 text-red-400 border-red-500/20"
                         : "bg-zinc-800 text-zinc-400 border-zinc-700"
                     }`}
                   >
-                    {isCancelled ? "Cancelado" : "Concluído"}
+                    {isRejected
+                      ? "Não aprovado"
+                      : isCancelled
+                        ? "Cancelado"
+                        : "Concluído"}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
@@ -309,6 +324,11 @@ export function MyAppointments({ initialPhone }: MyAppointmentsProps) {
                   </span>
                   <span>Profissional: {appt.barberName}</span>
                 </div>
+                {appt.rejectionReason && (
+                  <p className="text-xs text-red-300/90">
+                    Motivo: {appt.rejectionReason}
+                  </p>
+                )}
               </div>
             );
           })}
