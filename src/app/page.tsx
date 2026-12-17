@@ -91,7 +91,7 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div id="inicio" className="min-h-screen flex flex-col">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

@@ -83,8 +83,11 @@ export const metadata: Metadata = {
     title: "Lorak Admin",
   },
   icons: {
-    icon: "/logo-lorak.jpg",
-    apple: "/logo-lorak.jpg",
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/icon-512.png",
   },
 };
 

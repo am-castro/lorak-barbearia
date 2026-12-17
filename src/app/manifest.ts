@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Lorak Barbearia — Admin",
     short_name: "Lorak Admin",
     description:
-      "Painel administrativo da Lorak Barbearia: agenda, parser WhatsApp, serviços, barbeiros, galeria e horários.",
+      "Painel administrativo da Lorak Barbearia: dashboard, agenda, parser WhatsApp, serviços, barbeiros, galeria e horários.",
     start_url: "/admin",
     scope: "/",
     display: "standalone",
@@ -14,15 +14,21 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#070709",
     icons: [
       {
-        src: "/logo-lorak.jpg",
-        sizes: "512x512",
-        type: "image/jpeg",
+        src: "/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
         purpose: "any",
       },
       {
-        src: "/logo-lorak.jpg",
+        src: "/icon-512.png",
         sizes: "512x512",
-        type: "image/jpeg",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
         purpose: "maskable",
       },
     ],

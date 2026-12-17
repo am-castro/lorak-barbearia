@@ -54,7 +54,7 @@ export function SiteFooter() {
 
           <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
             <Link
-              href="/"
+              href="/#inicio"
               className="px-3 py-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition"
             >
               Início
