@@ -102,10 +102,18 @@ export function BookingFlow({
     };
   }, []);
 
-  // Load upcoming open dates & restore last phone/name on client mount (without auto-selecting a date)
+  // Load upcoming open dates (using live Firestore settings) & restore last phone/name
   useEffect(() => {
-    const dates = getUpcomingOpenDates(21);
-    setUpcomingDates(dates);
+    let active = true;
+    setUpcomingDates(getUpcomingOpenDates(21));
+    fetch("/api/settings", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.settings) {
+          setUpcomingDates(getUpcomingOpenDates(21, data.settings));
+        }
+      })
+      .catch(() => {});
     try {
       const savedPhone = localStorage.getItem(PHONE_STORAGE_KEY);
       const savedName = localStorage.getItem(NAME_STORAGE_KEY);
@@ -114,6 +122,9 @@ export function BookingFlow({
     } catch {
       // ignore storage errors
     }
+    return () => {
+      active = false;
+    };
   }, []);
 
   // If user arrived with ?service=<id>, scroll smoothly into the next step after mount

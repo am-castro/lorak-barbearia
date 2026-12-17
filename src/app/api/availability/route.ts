@@ -5,6 +5,7 @@ import {
   listAppointmentsByDate,
 } from "@/lib/appointments-store";
 import { generateTimeSlots, getScheduleForDate } from "@/lib/schedule";
+import { getScheduleSettings } from "@/lib/settings-store";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -28,7 +29,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const schedule = getScheduleForDate(date);
+    const settings = await getScheduleSettings();
+    const schedule = getScheduleForDate(date, settings);
     if (!schedule.open || !schedule.close) {
       return NextResponse.json({
         date,
@@ -47,7 +49,8 @@ export async function GET(request: NextRequest) {
       date,
       service.durationMinutes,
       existing,
-      resolvedBarberId
+      resolvedBarberId,
+      settings
     );
 
     return NextResponse.json({

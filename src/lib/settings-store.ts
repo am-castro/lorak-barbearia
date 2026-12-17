@@ -1,0 +1,120 @@
+import fs from "fs/promises";
+import path from "path";
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import {
+  BARBERSHOP_INFO,
+  OPENING_HOURS,
+  type DaySchedule,
+} from "@/config/barbershop";
+import { getFirestoreDb } from "@/lib/firebase";
+
+export interface BarbershopScheduleSettings {
+  openingHours: DaySchedule[];
+  slotIntervalMinutes: number;
+  blockedDates: string[]; // ["YYYY-MM-DD"]
+  updatedAt?: string;
+}
+
+const SETTINGS_COLLECTION = "settings";
+const SCHEDULE_DOC_ID = "schedule";
+const LOCAL_SETTINGS_PATH = path.join(process.cwd(), ".local-settings.json");
+
+export function getDefaultScheduleSettings(): BarbershopScheduleSettings {
+  return {
+    openingHours: OPENING_HOURS.map((d) => ({ ...d })),
+    slotIntervalMinutes: BARBERSHOP_INFO.slotIntervalMinutes,
+    blockedDates: [],
+  };
+}
+
+function sanitizeSettings(raw: Partial<BarbershopScheduleSettings>): BarbershopScheduleSettings {
+  const defaults = getDefaultScheduleSettings();
+
+  const openingHours: DaySchedule[] = defaults.openingHours.map((defDay) => {
+    const incoming = Array.isArray(raw.openingHours)
+      ? raw.openingHours.find((d) => d.dayOfWeek === defDay.dayOfWeek)
+      : undefined;
+    if (!incoming) return defDay;
+
+    const validTime = (t: unknown): string | null =>
+      typeof t === "string" && /^\d{2}:\d{2}$/.test(t) ? t : null;
+
+    const open = validTime(incoming.open);
+    const close = validTime(incoming.close);
+
+    return {
+      dayOfWeek: defDay.dayOfWeek,
+      label: defDay.label,
+      shortLabel: defDay.shortLabel,
+      open: open && close ? open : null,
+      close: open && close ? close : null,
+    };
+  });
+
+  const intervalNum = Number(raw.slotIntervalMinutes);
+  const slotIntervalMinutes =
+    Number.isFinite(intervalNum) && intervalNum >= 10 && intervalNum <= 120
+      ? Math.round(intervalNum)
+      : defaults.slotIntervalMinutes;
+
+  const blockedDates = Array.isArray(raw.blockedDates)
+    ? Array.from(
+        new Set(
+          raw.blockedDates.filter(
+            (d): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d)
+          )
+        )
+      ).sort()
+    : [];
+
+  return {
+    openingHours,
+    slotIntervalMinutes,
+    blockedDates,
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : undefined,
+  };
+}
+
+export async function getScheduleSettings(): Promise<BarbershopScheduleSettings> {
+  const db = getFirestoreDb();
+  if (db) {
+    try {
+      const snap = await getDoc(doc(db, SETTINGS_COLLECTION, SCHEDULE_DOC_ID));
+      if (snap.exists()) {
+        return sanitizeSettings(snap.data() as Partial<BarbershopScheduleSettings>);
+      }
+    } catch (error) {
+      console.error("Failed reading schedule settings from Firestore:", error);
+    }
+    return getDefaultScheduleSettings();
+  }
+
+  try {
+    const raw = await fs.readFile(LOCAL_SETTINGS_PATH, "utf-8");
+    return sanitizeSettings(JSON.parse(raw));
+  } catch {
+    return getDefaultScheduleSettings();
+  }
+}
+
+export async function saveScheduleSettings(
+  input: Partial<BarbershopScheduleSettings>
+): Promise<BarbershopScheduleSettings> {
+  const sanitized = sanitizeSettings({
+    ...input,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const db = getFirestoreDb();
+  if (db) {
+    await setDoc(doc(db, SETTINGS_COLLECTION, SCHEDULE_DOC_ID), sanitized);
+  } else {
+    await fs.writeFile(
+      LOCAL_SETTINGS_PATH,
+      JSON.stringify(sanitized, null, 2),
+      "utf-8"
+    );
+  }
+
+  return sanitized;
+}

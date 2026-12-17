@@ -2,14 +2,26 @@
 
 import { useEffect, useState } from "react";
 import { Clock } from "lucide-react";
-import { OPENING_HOURS } from "@/config/barbershop";
-import { getShopStatusNow } from "@/lib/schedule";
+import { OPENING_HOURS, type DaySchedule } from "@/config/barbershop";
+import { getShopStatusNow, type ScheduleOverrides } from "@/lib/schedule";
 
 export function LiveStatusPill() {
   const [status, setStatus] = useState<ReturnType<typeof getShopStatusNow> | null>(null);
 
   useEffect(() => {
+    let active = true;
     setStatus(getShopStatusNow());
+    fetch("/api/settings", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.settings) {
+          setStatus(getShopStatusNow(data.settings as ScheduleOverrides));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (!status) {
@@ -41,14 +53,27 @@ export function LiveStatusPill() {
 
 export function OpeningHoursGrid() {
   const [todayDayOfWeek, setTodayDayOfWeek] = useState<number | null>(null);
+  const [hours, setHours] = useState<DaySchedule[]>(OPENING_HOURS);
 
   useEffect(() => {
+    let active = true;
     setTodayDayOfWeek(getShopStatusNow().todayDayOfWeek);
+    fetch("/api/settings", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.settings?.openingHours)) {
+          setHours(data.settings.openingHours);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (
     <div className="space-y-2">
-      {OPENING_HOURS.map((day) => {
+      {hours.map((day) => {
         const isToday = todayDayOfWeek === day.dayOfWeek;
         return (
           <div

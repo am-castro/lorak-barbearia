@@ -43,3 +43,7 @@ next-env.d.ts
 # Local demo fallback store
 .local-appointments.json
 .local-gallery.json
+.local-settings.json
+admin-app/build/
+admin-app/.dart_tool/
+lorak-admin.apk

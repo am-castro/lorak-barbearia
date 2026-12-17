@@ -11,5 +11,10 @@ service cloud.firestore {
     match /gallery/{imageId} {
       allow read, write: if true;
     }
+
+    // Regras para configurações de horários da barbearia
+    match /settings/{docId} {
+      allow read, write: if true;
+    }
   }
 }

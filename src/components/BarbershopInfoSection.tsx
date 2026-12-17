@@ -2,15 +2,32 @@
 
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, Clock, ExternalLink, MapPin } from "lucide-react";
-import { BARBERSHOP_INFO, OPENING_HOURS } from "@/config/barbershop";
-import { getShopStatusNow } from "@/lib/schedule";
+import { BARBERSHOP_INFO, OPENING_HOURS, type DaySchedule } from "@/config/barbershop";
+import { getShopStatusNow, type ScheduleOverrides } from "@/lib/schedule";
 
 export function BarbershopInfoSection() {
   const [hoursOpen, setHoursOpen] = useState(false);
+  const [hours, setHours] = useState<DaySchedule[]>(OPENING_HOURS);
   const [status, setStatus] = useState<ReturnType<typeof getShopStatusNow> | null>(null);
 
   useEffect(() => {
+    let active = true;
     setStatus(getShopStatusNow());
+    fetch("/api/settings", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.settings) {
+          const settings = data.settings as ScheduleOverrides;
+          if (Array.isArray(settings.openingHours)) {
+            setHours(settings.openingHours);
+          }
+          setStatus(getShopStatusNow(settings));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (
@@ -89,7 +106,7 @@ export function BarbershopInfoSection() {
 
       {hoursOpen && (
         <div className="mt-4 pt-4 border-t border-zinc-800/80 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-          {OPENING_HOURS.map((day) => {
+          {hours.map((day) => {
             const isToday = status ? day.dayOfWeek === status.todayDayOfWeek : false;
             return (
               <div

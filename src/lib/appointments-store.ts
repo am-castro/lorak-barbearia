@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -24,12 +25,13 @@ import {
   minutesToTime,
   timeToMinutes,
 } from "@/lib/schedule";
+import { getScheduleSettings } from "@/lib/settings-store";
 
 export type AppointmentStatus = "confirmed" | "cancelled";
 
 export interface AppointmentRecord {
   id: string;
-  phone: string; // digits only (DDD + number)
+  phone: string;
   customerName: string;
   serviceId: string;
   serviceName: string;
@@ -50,9 +52,16 @@ export interface CreateAppointmentInput {
   phone: string;
   customerName: string;
   serviceId: string;
-  barberId: string; // specific barber id or "any"
-  date: string; // "YYYY-MM-DD"
-  startTime: string; // "HH:MM"
+  barberId: string;
+  date: string;
+  startTime: string;
+  notes?: string;
+}
+
+export interface AdminUpdateAppointmentInput {
+  date?: string;
+  startTime?: string;
+  status?: AppointmentStatus;
   notes?: string;
 }
 
@@ -89,6 +98,27 @@ export async function listAppointmentsByDate(dateStr: string): Promise<Appointme
   return all.filter((a) => a.date === dateStr);
 }
 
+export async function listAllAppointments(dateFilter?: string): Promise<AppointmentRecord[]> {
+  let items: AppointmentRecord[];
+  if (dateFilter && /^\d{4}-\d{2}-\d{2}$/.test(dateFilter)) {
+    items = await listAppointmentsByDate(dateFilter);
+  } else {
+    const db = getFirestoreDb();
+    if (db) {
+      const snap = await getDocs(collection(db, COLLECTION_NAME));
+      items = snap.docs.map((d) => d.data() as AppointmentRecord);
+    } else {
+      items = await readLocalStore();
+    }
+  }
+
+  return items.sort((a, b) => {
+    const keyA = `${a.date}T${a.startTime}`;
+    const keyB = `${b.date}T${b.startTime}`;
+    return keyA.localeCompare(keyB);
+  });
+}
+
 export async function listAppointmentsByPhone(rawPhone: string): Promise<AppointmentRecord[]> {
   const phone = normalizePhone(rawPhone);
   if (!isValidBrazilianPhone(phone)) {
@@ -106,7 +136,6 @@ export async function listAppointmentsByPhone(rawPhone: string): Promise<Appoint
     items = all.filter((a) => a.phone === phone);
   }
 
-  // Sort: newest/upcoming first (date desc, startTime desc)
   return items.sort((a, b) => {
     const keyA = `${a.date}T${a.startTime}`;
     const keyB = `${b.date}T${b.startTime}`;
@@ -140,7 +169,8 @@ export async function createAppointment(
     throw new Error("Horário inválido.");
   }
 
-  const schedule = getScheduleForDate(input.date);
+  const settings = await getScheduleSettings();
+  const schedule = getScheduleForDate(input.date, settings);
   if (!schedule.open || !schedule.close) {
     throw new Error("A barbearia está fechada nesta data.");
   }
@@ -162,7 +192,8 @@ export async function createAppointment(
     input.date,
     service.durationMinutes,
     existingForDate,
-    requestedBarberId
+    requestedBarberId,
+    settings
   );
 
   const chosenSlot = slots.find((s) => s.time === input.startTime);
@@ -172,7 +203,6 @@ export async function createAppointment(
     );
   }
 
-  // Assign chosen barber (or first free barber if "any")
   const assignedBarberId = chosenSlot.availableBarberIds[0];
   const assignedBarber = getBarberById(assignedBarberId) ?? activeBarbers[0];
 
@@ -255,4 +285,79 @@ export async function cancelAppointment(
   all[idx] = updated;
   await writeLocalStore(all);
   return updated;
+}
+
+export async function adminUpdateAppointment(
+  id: string,
+  updates: AdminUpdateAppointmentInput
+): Promise<AppointmentRecord> {
+  const db = getFirestoreDb();
+  let existing: AppointmentRecord | null = null;
+
+  if (db) {
+    const ref = doc(db, COLLECTION_NAME, id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error("Agendamento não encontrado.");
+    existing = snap.data() as AppointmentRecord;
+  } else {
+    const all = await readLocalStore();
+    existing = all.find((a) => a.id === id) ?? null;
+    if (!existing) throw new Error("Agendamento não encontrado.");
+  }
+
+  const nextDate =
+    updates.date && /^\d{4}-\d{2}-\d{2}$/.test(updates.date)
+      ? updates.date
+      : existing.date;
+  const nextStartTime =
+    updates.startTime && /^\d{2}:\d{2}$/.test(updates.startTime)
+      ? updates.startTime
+      : existing.startTime;
+  const nextEndTime = minutesToTime(
+    timeToMinutes(nextStartTime) + existing.durationMinutes
+  );
+  const nextStatus: AppointmentStatus =
+    updates.status === "confirmed" || updates.status === "cancelled"
+      ? updates.status
+      : existing.status;
+  const nextNotes =
+    typeof updates.notes === "string"
+      ? updates.notes.trim().slice(0, 240)
+      : existing.notes;
+
+  const updated: AppointmentRecord = {
+    ...existing,
+    date: nextDate,
+    startTime: nextStartTime,
+    endTime: nextEndTime,
+    status: nextStatus,
+    notes: nextNotes,
+    ...(nextStatus === "cancelled"
+      ? { cancelledAt: existing.cancelledAt ?? new Date().toISOString() }
+      : {}),
+  };
+
+  if (db) {
+    await setDoc(doc(db, COLLECTION_NAME, id), updated);
+  } else {
+    const all = await readLocalStore();
+    const idx = all.findIndex((a) => a.id === id);
+    if (idx !== -1) {
+      all[idx] = updated;
+      await writeLocalStore(all);
+    }
+  }
+
+  return updated;
+}
+
+export async function adminDeleteAppointment(id: string): Promise<void> {
+  const db = getFirestoreDb();
+  if (db) {
+    await deleteDoc(doc(db, COLLECTION_NAME, id));
+    return;
+  }
+
+  const all = await readLocalStore();
+  await writeLocalStore(all.filter((a) => a.id !== id));
 }

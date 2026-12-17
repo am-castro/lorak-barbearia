@@ -30,6 +30,12 @@ export interface TimeSlotOption {
   availableBarberIds: string[];
 }
 
+export interface ScheduleOverrides {
+  openingHours?: DaySchedule[];
+  slotIntervalMinutes?: number;
+  blockedDates?: string[];
+}
+
 export function timeToMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(":").map(Number);
   return h * 60 + m;
@@ -41,9 +47,6 @@ export function minutesToTime(totalMinutes: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-/**
- * Retorna data e hora atuais no fuso horário de Fortaleza (UTC-3).
- */
 export function getFortalezaNow(): {
   dateStr: string;
   timeStr: string;
@@ -72,8 +75,6 @@ export function getFortalezaNow(): {
 
   const dateStr = `${year}-${month}-${day}`;
   const timeStr = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-
-  // Calculate dayOfWeek safely from YYYY-MM-DD at noon UTC
   const dayOfWeek = new Date(`${dateStr}T12:00:00Z`).getUTCDay();
 
   return {
@@ -84,9 +85,12 @@ export function getFortalezaNow(): {
   };
 }
 
-export function getScheduleForDayOfWeek(dayOfWeek: number): DaySchedule {
+export function getScheduleForDayOfWeek(
+  dayOfWeek: number,
+  openingHours: DaySchedule[] = OPENING_HOURS
+): DaySchedule {
   return (
-    OPENING_HOURS.find((d) => d.dayOfWeek === dayOfWeek) ?? {
+    openingHours.find((d) => d.dayOfWeek === dayOfWeek) ?? {
       dayOfWeek,
       label: "",
       shortLabel: "",
@@ -96,19 +100,29 @@ export function getScheduleForDayOfWeek(dayOfWeek: number): DaySchedule {
   );
 }
 
-export function getScheduleForDate(dateStr: string): DaySchedule {
+export function getScheduleForDate(
+  dateStr: string,
+  overrides?: ScheduleOverrides
+): DaySchedule {
   const dayOfWeek = new Date(`${dateStr}T12:00:00Z`).getUTCDay();
-  return getScheduleForDayOfWeek(dayOfWeek);
+  const schedule = getScheduleForDayOfWeek(
+    dayOfWeek,
+    overrides?.openingHours ?? OPENING_HOURS
+  );
+  if (overrides?.blockedDates?.includes(dateStr)) {
+    return { ...schedule, open: null, close: null };
+  }
+  return schedule;
 }
 
-export function getShopStatusNow(): {
+export function getShopStatusNow(overrides?: ScheduleOverrides): {
   isOpen: boolean;
   statusText: string;
   todayHours: string;
   todayDayOfWeek: number;
 } {
-  const { dayOfWeek, minutesNow } = getFortalezaNow();
-  const today = getScheduleForDayOfWeek(dayOfWeek);
+  const { dateStr, dayOfWeek, minutesNow } = getFortalezaNow();
+  const today = getScheduleForDate(dateStr, overrides);
 
   if (!today.open || !today.close) {
     return {
@@ -125,18 +139,38 @@ export function getShopStatusNow(): {
 
   return {
     isOpen,
-    statusText: isOpen ? "Aberta agora" : minutesNow < openMin ? `Abre às ${today.open}` : "Fechada agora",
+    statusText: isOpen
+      ? "Aberta agora"
+      : minutesNow < openMin
+        ? `Abre às ${today.open}`
+        : "Fechada agora",
     todayHours: `${today.open} - ${today.close}`,
     todayDayOfWeek: dayOfWeek,
   };
 }
 
-export function getUpcomingOpenDates(daysAhead = 21): AvailableDateOption[] {
+export function getUpcomingOpenDates(
+  daysAhead = 21,
+  overrides?: ScheduleOverrides
+): AvailableDateOption[] {
   const { dateStr: todayStr } = getFortalezaNow();
   const baseDate = new Date(`${todayStr}T12:00:00Z`);
   const result: AvailableDateOption[] = [];
 
-  const monthNames = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+  const monthNames = [
+    "Jan",
+    "Fev",
+    "Mar",
+    "Abr",
+    "Mai",
+    "Jun",
+    "Jul",
+    "Ago",
+    "Set",
+    "Out",
+    "Nov",
+    "Dez",
+  ];
 
   for (let i = 0; i < daysAhead; i++) {
     const d = new Date(baseDate.getTime() + i * 24 * 60 * 60 * 1000);
@@ -145,7 +179,7 @@ export function getUpcomingOpenDates(daysAhead = 21): AvailableDateOption[] {
     const dd = String(d.getUTCDate()).padStart(2, "0");
     const dateStr = `${yyyy}-${mm}-${dd}`;
     const dayOfWeek = d.getUTCDay();
-    const schedule = getScheduleForDayOfWeek(dayOfWeek);
+    const schedule = getScheduleForDate(dateStr, overrides);
 
     if (!schedule.open || !schedule.close) continue;
 
@@ -168,9 +202,10 @@ export function generateTimeSlots(
   dateStr: string,
   durationMinutes: number,
   existingAppointments: ExistingSlotAppointment[],
-  requestedBarberId: string // specific barberId or "any"
+  requestedBarberId: string,
+  overrides?: ScheduleOverrides
 ): TimeSlotOption[] {
-  const schedule = getScheduleForDate(dateStr);
+  const schedule = getScheduleForDate(dateStr, overrides);
   if (!schedule.open || !schedule.close) {
     return [];
   }
@@ -187,11 +222,11 @@ export function generateTimeSlots(
 
   const openMin = timeToMinutes(schedule.open);
   const closeMin = timeToMinutes(schedule.close);
-  const interval = BARBERSHOP_INFO.slotIntervalMinutes;
+  const interval =
+    overrides?.slotIntervalMinutes ?? BARBERSHOP_INFO.slotIntervalMinutes;
 
   const { dateStr: todayStr, minutesNow } = getFortalezaNow();
   const isToday = dateStr === todayStr;
-  // Require at least 15 minutes lead time for same-day bookings
   const minAllowedStart = isToday ? minutesNow + 15 : 0;
 
   const confirmedAppointments = existingAppointments.filter(
