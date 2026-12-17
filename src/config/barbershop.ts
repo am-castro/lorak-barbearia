@@ -114,17 +114,10 @@ export const SERVICES: ServiceItem[] = [
 // e exibe ao cliente que o profissional já foi selecionado.
 export const BARBERS: BarberProfile[] = [
   {
-    id: "lorak",
-    name: "Lorak",
+    id: "karol",
+    name: "Karol",
     role: "Master Barber",
     bio: "Especialista em Fade, corte clássico e acabamento na navalha.",
-    active: true,
-  },
-  {
-    id: "carlos",
-    name: "Carlos Silva",
-    role: "Barbeiro Especialista",
-    bio: "Especialista em barba desenhada, degradê e visagismo masculino.",
     active: true,
   },
 ];

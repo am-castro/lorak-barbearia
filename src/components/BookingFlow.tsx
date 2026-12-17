@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Calendar,
@@ -55,11 +55,13 @@ export function BookingFlow({
   const hasSingleBarber = activeBarbers.length === 1;
   const [upcomingDates, setUpcomingDates] = useState<AvailableDateOption[]>([]);
 
-  const [selectedService, setSelectedService] = useState<ServiceItem>(
-    () => SERVICES.find((s) => s.id === initialServiceId) ?? SERVICES[0]
+  // Nenhum item pré-selecionado por padrão (exceto se vier ?service= da landing page)
+  const [selectedService, setSelectedService] = useState<ServiceItem | null>(
+    () => (initialServiceId ? SERVICES.find((s) => s.id === initialServiceId) ?? null : null)
   );
+  // Se houver apenas 1 barbeiro (Karol), já fica selecionada; se houver vários, começa sem seleção
   const [selectedBarberId, setSelectedBarberId] = useState<string>(
-    hasSingleBarber ? activeBarbers[0].id : activeBarbers[0]?.id ?? "any"
+    hasSingleBarber ? activeBarbers[0].id : ""
   );
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [slots, setSlots] = useState<TimeSlotOption[]>([]);
@@ -70,18 +72,40 @@ export function BookingFlow({
   const [customerName, setCustomerName] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
 
+  const [highlightStep, setHighlightStep] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [confirmedAppointment, setConfirmedAppointment] =
     useState<AppointmentRecord | null>(null);
 
-  // Initialize upcoming open dates & restore last phone/name on client mount
+  const step2Ref = useRef<HTMLElement | null>(null);
+  const step3Ref = useRef<HTMLElement | null>(null);
+  const step4Ref = useRef<HTMLElement | null>(null);
+  const slotsRef = useRef<HTMLDivElement | null>(null);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function smoothScrollTo(el: HTMLElement | null, stepNum?: number) {
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (stepNum) {
+      setHighlightStep(stepNum);
+      setTimeout(() => {
+        setHighlightStep((curr) => (curr === stepNum ? null : curr));
+      }, 900);
+    }
+  }
+
+  // Cleanup pending scroll timer on unmount
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
+  // Load upcoming open dates & restore last phone/name on client mount (without auto-selecting a date)
   useEffect(() => {
     const dates = getUpcomingOpenDates(21);
     setUpcomingDates(dates);
-    if (dates.length > 0) {
-      setSelectedDate((prev) => prev || dates[0].date);
-    }
     try {
       const savedPhone = localStorage.getItem(PHONE_STORAGE_KEY);
       const savedName = localStorage.getItem(NAME_STORAGE_KEY);
@@ -92,9 +116,33 @@ export function BookingFlow({
     }
   }, []);
 
-  // Load available slots whenever date, service, or barber changes
+  // If user arrived with ?service=<id>, scroll smoothly into the next step after mount
   useEffect(() => {
-    if (!selectedDate || !selectedService) return;
+    if (!initialServiceId || !selectedService) return;
+    const t = setTimeout(() => {
+      smoothScrollTo(step2Ref.current, 2);
+      if (hasSingleBarber) {
+        scrollTimerRef.current = setTimeout(() => {
+          smoothScrollTo(step3Ref.current, 3);
+        }, 700);
+      }
+    }, 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialServiceId]);
+
+  // Load available slots whenever date, service, and barber are all chosen
+  useEffect(() => {
+    if (!selectedDate || !selectedService) {
+      setSlots([]);
+      return;
+    }
+    const resolvedBarberId = hasSingleBarber ? activeBarbers[0].id : selectedBarberId;
+    if (!resolvedBarberId) {
+      setSlots([]);
+      return;
+    }
+
     let cancelled = false;
 
     async function fetchSlots() {
@@ -104,8 +152,8 @@ export function BookingFlow({
       try {
         const params = new URLSearchParams({
           date: selectedDate,
-          serviceId: selectedService.id,
-          barberId: hasSingleBarber ? activeBarbers[0].id : selectedBarberId,
+          serviceId: selectedService!.id,
+          barberId: resolvedBarberId,
         });
         const res = await fetch(`/api/availability?${params.toString()}`, {
           cache: "no-store",
@@ -142,12 +190,61 @@ export function BookingFlow({
     [slots]
   );
 
+  function handleSelectService(service: ServiceItem) {
+    setSelectedService(service);
+    setSelectedTime("");
+    setErrorMsg("");
+
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+
+    // Passo 1 -> anima o scroll para o Passo 2 (Karol já selecionada) e em seguida para o Passo 3
+    requestAnimationFrame(() => {
+      smoothScrollTo(step2Ref.current, 2);
+      if (hasSingleBarber) {
+        scrollTimerRef.current = setTimeout(() => {
+          smoothScrollTo(step3Ref.current, 3);
+        }, 750);
+      }
+    });
+  }
+
+  function handleSelectBarber(barberId: string) {
+    setSelectedBarberId(barberId);
+    setSelectedTime("");
+    setErrorMsg("");
+    requestAnimationFrame(() => {
+      smoothScrollTo(step3Ref.current, 3);
+    });
+  }
+
+  function handleSelectDate(dateStr: string) {
+    setSelectedDate(dateStr);
+    setSelectedTime("");
+    setErrorMsg("");
+    requestAnimationFrame(() => {
+      slotsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  function handleSelectTime(time: string) {
+    setSelectedTime(time);
+    setErrorMsg("");
+    requestAnimationFrame(() => {
+      smoothScrollTo(step4Ref.current, 4);
+    });
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg("");
 
-    if (!selectedTime) {
-      setErrorMsg("Escolha um horário disponível para continuar.");
+    if (!selectedService) {
+      setErrorMsg("Escolha um serviço no passo 1 para continuar.");
+      return;
+    }
+
+    if (!selectedDate || !selectedTime) {
+      setErrorMsg("Escolha uma data e um horário disponível para continuar.");
       return;
     }
 
@@ -193,6 +290,7 @@ export function BookingFlow({
       const created: AppointmentRecord = data.appointment;
       setConfirmedAppointment(created);
       onBookingCreated?.(created);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Erro ao criar agendamento."
@@ -204,9 +302,13 @@ export function BookingFlow({
 
   function handleReset() {
     setConfirmedAppointment(null);
+    setSelectedService(null);
+    setSelectedDate("");
     setSelectedTime("");
+    setSlots([]);
     setNotes("");
     setErrorMsg("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   if (confirmedAppointment) {
@@ -320,7 +422,7 @@ export function BookingFlow({
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {/* STEP 1: SERVIÇO */}
-      <section className="rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-5 sm:p-6 space-y-4">
+      <section className="scroll-mt-20 rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-2.5">
           <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
             1
@@ -330,19 +432,19 @@ export function BookingFlow({
               Escolha o Serviço
             </h2>
             <p className="text-xs text-zinc-400">
-              Selecione o estilo de corte ou barba desejado
+              Toque no corte ou barba desejado para avançar automaticamente
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {SERVICES.map((service) => {
-            const isSelected = selectedService.id === service.id;
+            const isSelected = selectedService?.id === service.id;
             return (
               <button
                 key={service.id}
                 type="button"
-                onClick={() => setSelectedService(service)}
+                onClick={() => handleSelectService(service)}
                 className={`text-left rounded-xl p-4 border transition cursor-pointer relative ${
                   isSelected
                     ? "border-orange-500 bg-orange-500/10 shadow-md shadow-orange-950/30"
@@ -387,7 +489,14 @@ export function BookingFlow({
       </section>
 
       {/* STEP 2: PROFISSIONAL */}
-      <section className="rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-5 sm:p-6 space-y-4">
+      <section
+        ref={step2Ref}
+        className={`scroll-mt-20 rounded-2xl border bg-zinc-950/80 p-5 sm:p-6 space-y-4 transition duration-500 ${
+          highlightStep === 2
+            ? "border-orange-500 ring-2 ring-orange-500/30"
+            : "border-zinc-800/90"
+        }`}
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
@@ -399,7 +508,7 @@ export function BookingFlow({
               </h2>
               <p className="text-xs text-zinc-400">
                 {hasSingleBarber
-                  ? "Profissional já selecionado automaticamente"
+                  ? "Profissional já selecionada automaticamente"
                   : "Escolha seu barbeiro de preferência ou qualquer disponível"}
               </p>
             </div>
@@ -408,7 +517,7 @@ export function BookingFlow({
           {hasSingleBarber && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
               <UserCheck className="w-3.5 h-3.5" />
-              Já selecionado
+              Já selecionada
             </span>
           )}
         </div>
@@ -441,7 +550,7 @@ export function BookingFlow({
                 <button
                   key={barber.id}
                   type="button"
-                  onClick={() => setSelectedBarberId(barber.id)}
+                  onClick={() => handleSelectBarber(barber.id)}
                   className={`text-left rounded-xl p-3.5 border transition cursor-pointer ${
                     isSelected
                       ? "border-orange-500 bg-orange-500/10"
@@ -476,7 +585,7 @@ export function BookingFlow({
 
             <button
               type="button"
-              onClick={() => setSelectedBarberId("any")}
+              onClick={() => handleSelectBarber("any")}
               className={`text-left rounded-xl p-3.5 border transition cursor-pointer ${
                 selectedBarberId === "any"
                   ? "border-orange-500 bg-orange-500/10"
@@ -509,7 +618,14 @@ export function BookingFlow({
       </section>
 
       {/* STEP 3: DATA E HORÁRIO */}
-      <section className="rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-5 sm:p-6 space-y-4">
+      <section
+        ref={step3Ref}
+        className={`scroll-mt-20 rounded-2xl border bg-zinc-950/80 p-5 sm:p-6 space-y-4 transition duration-500 ${
+          highlightStep === 3
+            ? "border-orange-500 ring-2 ring-orange-500/30"
+            : "border-zinc-800/90"
+        }`}
+      >
         <div className="flex items-center gap-2.5">
           <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
             3
@@ -524,84 +640,107 @@ export function BookingFlow({
           </div>
         </div>
 
-        {/* Seletor horizontal de datas abertas */}
-        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-          {upcomingDates.map((d) => {
-            const isSelected = selectedDate === d.date;
-            return (
-              <button
-                key={d.date}
-                type="button"
-                onClick={() => setSelectedDate(d.date)}
-                className={`shrink-0 w-[72px] rounded-xl py-2.5 px-2 border text-center transition cursor-pointer ${
-                  isSelected
-                    ? "border-orange-500 bg-orange-500 text-zinc-950 shadow-md shadow-orange-950/40"
-                    : "border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700"
-                }`}
-              >
-                <p
-                  className={`text-[10px] font-semibold uppercase tracking-wider ${
-                    isSelected ? "text-zinc-900" : "text-zinc-400"
-                  }`}
-                >
-                  {d.isToday ? "Hoje" : d.weekdayShort}
-                </p>
-                <p className="text-lg font-display font-bold leading-tight mt-0.5">
-                  {d.dayNumber}
-                </p>
-                <p
-                  className={`text-[10px] uppercase ${
-                    isSelected ? "text-zinc-900/80" : "text-zinc-500"
-                  }`}
-                >
-                  {d.monthShort}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Grade de horários */}
-        <div className="pt-1">
-          {loadingSlots ? (
-            <div className="flex items-center justify-center gap-2 py-8 text-sm text-zinc-400">
-              <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
-              Buscando horários livres...
-            </div>
-          ) : slots.length === 0 || availableSlotsCount === 0 ? (
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5 text-center text-sm text-zinc-400">
-              Não há horários disponíveis para esta data com os filtros atuais.
-              Tente escolher outro dia ou profissional.
-            </div>
-          ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2">
-              {slots.map((slot) => {
-                const isSelected = selectedTime === slot.time;
+        {!selectedService ? (
+          <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 p-5 text-center text-xs text-zinc-400">
+            Selecione um serviço no <strong className="text-zinc-200">passo 1</strong> para escolher a data e ver os horários disponíveis.
+          </div>
+        ) : (
+          <>
+            {/* Seletor horizontal de datas abertas */}
+            <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+              {upcomingDates.map((d) => {
+                const isSelected = selectedDate === d.date;
                 return (
                   <button
-                    key={slot.time}
+                    key={d.date}
                     type="button"
-                    disabled={!slot.available}
-                    onClick={() => setSelectedTime(slot.time)}
-                    className={`rounded-xl py-2.5 px-2 text-sm font-semibold border transition ${
-                      !slot.available
-                        ? "border-zinc-900 bg-zinc-950 text-zinc-700 line-through cursor-not-allowed"
-                        : isSelected
-                          ? "border-orange-500 bg-orange-500 text-zinc-950 shadow-md shadow-orange-950/30 cursor-pointer"
-                          : "border-zinc-800 bg-zinc-900/70 text-zinc-200 hover:border-orange-500/60 hover:text-white cursor-pointer"
+                    onClick={() => handleSelectDate(d.date)}
+                    className={`shrink-0 w-[72px] rounded-xl py-2.5 px-2 border text-center transition cursor-pointer ${
+                      isSelected
+                        ? "border-orange-500 bg-orange-500 text-zinc-950 shadow-md shadow-orange-950/40"
+                        : "border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700"
                     }`}
                   >
-                    {slot.time}
+                    <p
+                      className={`text-[10px] font-semibold uppercase tracking-wider ${
+                        isSelected ? "text-zinc-900" : "text-zinc-400"
+                      }`}
+                    >
+                      {d.isToday ? "Hoje" : d.weekdayShort}
+                    </p>
+                    <p className="text-lg font-display font-bold leading-tight mt-0.5">
+                      {d.dayNumber}
+                    </p>
+                    <p
+                      className={`text-[10px] uppercase ${
+                        isSelected ? "text-zinc-900/80" : "text-zinc-500"
+                      }`}
+                    >
+                      {d.monthShort}
+                    </p>
                   </button>
                 );
               })}
             </div>
-          )}
-        </div>
+
+            {/* Grade de horários */}
+            <div ref={slotsRef} className="pt-1">
+              {!selectedDate ? (
+                <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/40 p-5 text-center text-xs text-zinc-400">
+                  Escolha uma data acima para carregar os horários livres com{" "}
+                  <strong className="text-orange-300">
+                    {hasSingleBarber ? activeBarbers[0].name : "o profissional"}
+                  </strong>
+                  .
+                </div>
+              ) : loadingSlots ? (
+                <div className="flex items-center justify-center gap-2 py-8 text-sm text-zinc-400">
+                  <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
+                  Buscando horários livres...
+                </div>
+              ) : slots.length === 0 || availableSlotsCount === 0 ? (
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5 text-center text-sm text-zinc-400">
+                  Não há horários disponíveis para esta data com os filtros atuais.
+                  Tente escolher outro dia.
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 gap-2">
+                  {slots.map((slot) => {
+                    const isSelected = selectedTime === slot.time;
+                    return (
+                      <button
+                        key={slot.time}
+                        type="button"
+                        disabled={!slot.available}
+                        onClick={() => handleSelectTime(slot.time)}
+                        className={`rounded-xl py-2.5 px-2 text-sm font-semibold border transition ${
+                          !slot.available
+                            ? "border-zinc-900 bg-zinc-950 text-zinc-700 line-through cursor-not-allowed"
+                            : isSelected
+                              ? "border-orange-500 bg-orange-500 text-zinc-950 shadow-md shadow-orange-950/30 cursor-pointer"
+                              : "border-zinc-800 bg-zinc-900/70 text-zinc-200 hover:border-orange-500/60 hover:text-white cursor-pointer"
+                        }`}
+                      >
+                        {slot.time}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </section>
 
       {/* STEP 4: DADOS DO CLIENTE (SEM LOGIN) */}
-      <section className="rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-5 sm:p-6 space-y-4">
+      <section
+        ref={step4Ref}
+        className={`scroll-mt-20 rounded-2xl border bg-zinc-950/80 p-5 sm:p-6 space-y-4 transition duration-500 ${
+          highlightStep === 4
+            ? "border-orange-500 ring-2 ring-orange-500/30"
+            : "border-zinc-800/90"
+        }`}
+      >
         <div className="flex items-center gap-2.5">
           <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
             4
@@ -689,22 +828,26 @@ export function BookingFlow({
         {/* Resumo e botão confirmar */}
         <div className="pt-2 border-t border-zinc-800/80 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
           <div className="text-xs text-zinc-400 space-y-0.5">
-            <p className="text-zinc-200 font-medium">
-              {selectedService.name} •{" "}
-              <span className="text-orange-400 font-bold">
-                {formatPriceBRL(selectedService.priceCents)}
-              </span>
-            </p>
+            {selectedService ? (
+              <p className="text-zinc-200 font-medium">
+                {selectedService.name} •{" "}
+                <span className="text-orange-400 font-bold">
+                  {formatPriceBRL(selectedService.priceCents)}
+                </span>
+              </p>
+            ) : (
+              <p className="text-zinc-400">Nenhum serviço selecionado ainda</p>
+            )}
             <p>
-              {selectedTime
+              {selectedDate && selectedTime
                 ? `${formatDateBR(selectedDate)} às ${selectedTime}`
-                : "Selecione um horário acima para confirmar"}
+                : "Selecione um serviço, data e horário acima"}
             </p>
           </div>
 
           <button
             type="submit"
-            disabled={submitting || !selectedTime}
+            disabled={submitting || !selectedService || !selectedDate || !selectedTime}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-6 py-3 text-sm font-bold text-zinc-950 hover:bg-orange-400 disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99] transition cursor-pointer shadow-lg shadow-orange-950/40"
           >
             {submitting ? (
