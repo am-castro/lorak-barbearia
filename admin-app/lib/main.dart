@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'appointments_tab.dart';
+import 'catalog_tab.dart';
 import 'gallery_tab.dart';
 import 'hours_tab.dart';
 
@@ -47,12 +48,14 @@ class _AdminHomePageState extends State<AdminHomePage> {
 
   static const _titles = [
     'Agenda — Karol',
+    'Serviços & Barbeiros',
     'Galeria do Site',
     'Horários & Folgas',
   ];
 
   final _pages = const [
     AppointmentsTab(),
+    CatalogTab(),
     GalleryTab(),
     HoursTab(),
   ];
@@ -117,6 +120,11 @@ class _AdminHomePageState extends State<AdminHomePage> {
             selectedIcon:
                 Icon(Icons.calendar_month, color: Color(0xFFF97316)),
             label: 'Agenda',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.content_cut_outlined),
+            selectedIcon: Icon(Icons.content_cut, color: Color(0xFFF97316)),
+            label: 'Catálogo',
           ),
           NavigationDestination(
             icon: Icon(Icons.photo_library_outlined),

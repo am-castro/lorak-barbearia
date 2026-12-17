@@ -183,6 +183,103 @@ class BarbershopSettingsModel {
       };
 }
 
+class ServiceItemModel {
+  String id;
+  String name;
+  String description;
+  int durationMinutes;
+  int priceCents;
+  bool popular;
+
+  ServiceItemModel({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.durationMinutes,
+    required this.priceCents,
+    this.popular = false,
+  });
+
+  factory ServiceItemModel.fromJson(Map<String, dynamic> json) {
+    return ServiceItemModel(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      description: (json['description'] ?? '').toString(),
+      durationMinutes: (json['durationMinutes'] is num)
+          ? (json['durationMinutes'] as num).toInt()
+          : 30,
+      priceCents:
+          (json['priceCents'] is num) ? (json['priceCents'] as num).toInt() : 0,
+      popular: json['popular'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'description': description,
+        'durationMinutes': durationMinutes,
+        'priceCents': priceCents,
+        'popular': popular,
+      };
+
+  String get formattedPrice {
+    final reais = (priceCents / 100).toStringAsFixed(2).replaceAll('.', ',');
+    return 'R\$ $reais';
+  }
+}
+
+class BarberModel {
+  String id;
+  String name;
+  String role;
+  String bio;
+  bool active;
+
+  BarberModel({
+    required this.id,
+    required this.name,
+    required this.role,
+    required this.bio,
+    this.active = true,
+  });
+
+  factory BarberModel.fromJson(Map<String, dynamic> json) {
+    return BarberModel(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      role: (json['role'] ?? 'Barbeiro(a)').toString(),
+      bio: (json['bio'] ?? '').toString(),
+      active: json['active'] != false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'role': role,
+        'bio': bio,
+        'active': active,
+      };
+}
+
+class CatalogModel {
+  List<ServiceItemModel> services;
+  List<BarberModel> barbers;
+
+  CatalogModel({required this.services, required this.barbers});
+
+  factory CatalogModel.fromJson(Map<String, dynamic> json) {
+    final servicesList = (json['services'] as List<dynamic>? ?? [])
+        .map((e) => ServiceItemModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final barbersList = (json['barbers'] as List<dynamic>? ?? [])
+        .map((e) => BarberModel.fromJson(e as Map<String, dynamic>))
+        .toList();
+    return CatalogModel(services: servicesList, barbers: barbersList);
+  }
+}
+
 class LorakApiService {
   static Future<List<AppointmentModel>> fetchAppointments({String? date}) async {
     final uri = date != null && date.isNotEmpty
@@ -308,5 +405,39 @@ class LorakApiService {
     }
     return BarbershopSettingsModel.fromJson(
         data['settings'] as Map<String, dynamic>);
+  }
+
+  static Future<CatalogModel> fetchCatalog() async {
+    final uri = Uri.parse('$kApiBaseUrl/api/catalog');
+    final res = await http.get(uri);
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 400) {
+      throw Exception(data['error'] ?? 'Erro ao carregar catálogo.');
+    }
+    return CatalogModel.fromJson(data);
+  }
+
+  static Future<CatalogModel> saveCatalog({
+    List<ServiceItemModel>? services,
+    List<BarberModel>? barbers,
+  }) async {
+    final uri = Uri.parse('$kApiBaseUrl/api/catalog');
+    final body = <String, dynamic>{};
+    if (services != null) {
+      body['services'] = services.map((s) => s.toJson()).toList();
+    }
+    if (barbers != null) {
+      body['barbers'] = barbers.map((b) => b.toJson()).toList();
+    }
+    final res = await http.put(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 400) {
+      throw Exception(data['error'] ?? 'Erro ao salvar catálogo.');
+    }
+    return CatalogModel.fromJson(data);
   }
 }
