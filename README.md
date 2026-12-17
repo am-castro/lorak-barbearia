@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Lorak Barbearia — Agendamento Online
 
-## Getting Started
+Aplicação web serverless de agendamento por número de telefone (sem login) para a **Lorak Barbearia** (Fortaleza - CE), construída com **Next.js (App Router)**, **Tailwind CSS** e **Firebase Firestore**, pronta para deploy no **Vercel**.
 
-First, run the development server:
+## Funcionalidades
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **Agendamento sem login**: apenas número de telefone (WhatsApp com DDD) e nome.
+- **Consulta de agendamentos por telefone**: aba *Meus Agendamentos* para visualizar próximos horários, histórico e cancelar reservas.
+- **Integração com a agenda do cliente**: botões diretos para **Google Agenda** e download de arquivo **`.ics`** (Apple Calendar, Outlook, Android) com lembrete de 30 minutos e endereço da barbearia.
+- **Seleção inteligente de barbeiros**: suporta vários barbeiros (com opção "Qualquer disponível") e, quando houver apenas 1 profissional ativo, seleciona automaticamente indicando ao cliente que já foi selecionado.
+- **Horários oficiais de funcionamento** (fuso `America/Fortaleza`):
+  - Segunda, Quarta, Quinta e Sexta: `10:00 - 18:30`
+  - Sábado: `10:00 - 16:00`
+  - Terça e Domingo: `Fechada`
+
+## Personalização (Serviços, Preços e Barbeiros)
+
+Edite o arquivo [`src/config/barbershop.ts`](src/config/barbershop.ts) para alterar serviços, durações, preços, horários de funcionamento ou lista de barbeiros.
+
+## Variáveis de Ambiente (Firebase)
+
+Copie `.env.example` para `.env.local` e preencha com as credenciais do seu app Web no Firebase:
+
+```env
+FIREBASE_API_KEY=
+FIREBASE_AUTH_DOMAIN=
+FIREBASE_PROJECT_ID=
+FIREBASE_STORAGE_BUCKET=
+FIREBASE_MESSAGING_SENDER_ID=
+FIREBASE_APP_ID=
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Desenvolvimento Local
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm install
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Acesse `http://localhost:3000`.
