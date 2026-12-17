@@ -386,6 +386,78 @@ export async function adminUpdateAppointment(
   return updated;
 }
 
+export async function adminCreateAppointment(
+  input: CreateAppointmentInput
+): Promise<AppointmentRecord> {
+  const phone = normalizePhone(input.phone);
+  if (!isValidBrazilianPhone(phone)) {
+    throw new Error("Informe um número de telefone válido com DDD.");
+  }
+
+  const customerName = input.customerName.trim();
+  if (customerName.length < 2) {
+    throw new Error("Informe o nome do cliente.");
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    throw new Error("Data inválida.");
+  }
+
+  if (!/^\d{2}:\d{2}$/.test(input.startTime)) {
+    throw new Error("Horário inválido.");
+  }
+
+  const catalog = await getCatalog();
+  const service =
+    catalog.services.find((s) => s.id === input.serviceId) ??
+    catalog.services[0] ?? {
+      id: "geral",
+      name: "Atendimento",
+      durationMinutes: 30,
+      priceCents: 0,
+    };
+
+  const activeBarbers = catalog.barbers.filter((b) => b.active);
+  const barber =
+    activeBarbers.find((b) => b.id === input.barberId) ??
+    activeBarbers[0] ?? {
+      id: "geral",
+      name: BARBERSHOP_INFO.name,
+    };
+
+  const startMin = timeToMinutes(input.startTime);
+  const endTime = minutesToTime(startMin + service.durationMinutes);
+
+  const record: AppointmentRecord = {
+    id: crypto.randomUUID(),
+    phone,
+    customerName: customerName.slice(0, 80),
+    serviceId: service.id,
+    serviceName: service.name,
+    durationMinutes: service.durationMinutes,
+    priceCents: service.priceCents,
+    barberId: barber.id,
+    barberName: barber.name,
+    date: input.date,
+    startTime: input.startTime,
+    endTime,
+    notes: (input.notes ?? "").trim().slice(0, 240),
+    status: "confirmed",
+    createdAt: new Date().toISOString(),
+  };
+
+  const db = getFirestoreDb();
+  if (db) {
+    await setDoc(doc(db, COLLECTION_NAME, record.id), record);
+  } else {
+    const all = await readLocalStore();
+    all.push(record);
+    await writeLocalStore(all);
+  }
+
+  return record;
+}
+
 export async function adminDeleteAppointment(id: string): Promise<void> {
   const db = getFirestoreDb();
   if (db) {

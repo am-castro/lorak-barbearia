@@ -1,0 +1,715 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  Calendar,
+  CheckCircle2,
+  ClipboardPaste,
+  Clock,
+  Loader2,
+  MessageCircle,
+  Plus,
+  RefreshCw,
+  Trash2,
+  User,
+  X,
+} from "lucide-react";
+import {
+  formatPriceBRL,
+  type BarberProfile,
+  type ServiceItem,
+} from "@/config/barbershop";
+import type { AppointmentRecord } from "@/lib/appointments-store";
+import { formatPhoneDisplay, formatPhoneInput } from "@/lib/phone";
+import { formatDateBR, getFortalezaNow } from "@/lib/schedule";
+import { parseWhatsAppBookingMessage } from "@/lib/whatsapp-booking";
+
+interface AdminAgendaTabProps {
+  getAuthHeaders: () => Promise<Record<string, string>>;
+}
+
+function normalizeMatch(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
+export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
+  const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [barbers, setBarbers] = useState<BarberProfile[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [filter, setFilter] = useState<"upcoming" | "today" | "all" | "date">("upcoming");
+  const [pickedDate, setPickedDate] = useState("");
+
+  // Modal / form de cadastro + parser WhatsApp
+  const [createOpen, setCreateOpen] = useState(false);
+  const [rawWhatsappText, setRawWhatsappText] = useState("");
+  const [parseFeedback, setParseFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const [customerName, setCustomerName] = useState("");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [serviceId, setServiceId] = useState("");
+  const [barberId, setBarberId] = useState("");
+  const [date, setDate] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  // Remarcar modal
+  const [rescheduleTarget, setRescheduleTarget] = useState<AppointmentRecord | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState("");
+  const [rescheduleTime, setRescheduleTime] = useState("");
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg("");
+    try {
+      const headers = await getAuthHeaders();
+      const [apptsRes, catRes] = await Promise.all([
+        fetch("/api/admin/appointments", { headers, cache: "no-store" }),
+        fetch("/api/catalog", { cache: "no-store" }),
+      ]);
+      const apptsData = await apptsRes.json();
+      if (!apptsRes.ok) {
+        throw new Error(apptsData.error || "Erro ao carregar agendamentos.");
+      }
+      setAppointments(
+        Array.isArray(apptsData.appointments) ? apptsData.appointments : []
+      );
+
+      if (catRes.ok) {
+        const catData = await catRes.json();
+        const sList: ServiceItem[] = Array.isArray(catData.services)
+          ? catData.services
+          : [];
+        const bList: BarberProfile[] = Array.isArray(catData.barbers)
+          ? catData.barbers.filter((b: BarberProfile) => b.active)
+          : [];
+        setServices(sList);
+        setBarbers(bList);
+        if (sList.length > 0) setServiceId((prev) => prev || sList[0].id);
+        if (bList.length > 0) setBarberId((prev) => prev || bList[0].id);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Erro ao carregar.");
+    } finally {
+      setLoading(false);
+    }
+  }, [getAuthHeaders]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  function applyParsedMessage(text: string) {
+    if (!text.trim()) {
+      setParseFeedback(null);
+      return;
+    }
+
+    const parsed = parseWhatsAppBookingMessage(text);
+
+    if (parsed.customerName) setCustomerName(parsed.customerName);
+    if (parsed.phone) setPhoneInput(formatPhoneInput(parsed.phone));
+    if (parsed.date) setDate(parsed.date);
+    if (parsed.startTime) setStartTime(parsed.startTime);
+    if (parsed.notes) setNotes(parsed.notes);
+
+    if (parsed.serviceName && services.length > 0) {
+      const target = normalizeMatch(parsed.serviceName);
+      const found = services.find(
+        (s) =>
+          normalizeMatch(s.name) === target ||
+          normalizeMatch(s.name).includes(target) ||
+          target.includes(normalizeMatch(s.name))
+      );
+      if (found) setServiceId(found.id);
+    }
+
+    if (parsed.barberName && barbers.length > 0) {
+      const target = normalizeMatch(parsed.barberName);
+      const found = barbers.find(
+        (b) =>
+          normalizeMatch(b.name) === target ||
+          normalizeMatch(b.name).includes(target)
+      );
+      if (found) setBarberId(found.id);
+    }
+
+    if (parsed.matched) {
+      setParseFeedback({
+        type: "success",
+        text: "Mensagem reconhecida! Confira os dados preenchidos abaixo e salve para bloquear o horário no site.",
+      });
+    } else {
+      setParseFeedback({
+        type: "error",
+        text:
+          parsed.error ||
+          "O padrão da mensagem não bate com o formato do site. Faça o cadastro do horário manualmente abaixo.",
+      });
+    }
+  }
+
+  async function handlePasteFromClipboard() {
+    try {
+      const text = await navigator.clipboard.readText();
+      setRawWhatsappText(text);
+      applyParsedMessage(text);
+    } catch {
+      setParseFeedback({
+        type: "error",
+        text: "Não foi possível ler a área de transferência automaticamente. Cole o texto no campo acima.",
+      });
+    }
+  }
+
+  function openNewBookingModal() {
+    setRawWhatsappText("");
+    setParseFeedback(null);
+    setCustomerName("");
+    setPhoneInput("");
+    setDate(getFortalezaNow().dateStr);
+    setStartTime("");
+    setNotes("");
+    setFormError("");
+    if (services.length > 0) setServiceId(services[0].id);
+    if (barbers.length > 0) setBarberId(barbers[0].id);
+    setCreateOpen(true);
+  }
+
+  async function handleCreateSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError("");
+    setSubmitting(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/admin/appointments", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerName: customerName.trim(),
+          phone: phoneInput,
+          serviceId: serviceId || "geral",
+          barberId: barberId || "geral",
+          date,
+          startTime,
+          notes: notes.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Erro ao cadastrar agendamento.");
+      }
+      setCreateOpen(false);
+      await loadData();
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Erro ao salvar agendamento."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleToggleStatus(appt: AppointmentRecord) {
+    const nextStatus = appt.status === "confirmed" ? "cancelled" : "confirmed";
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/appointments/${appt.id}`, {
+        method: "PATCH",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) loadData();
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleDelete(appt: AppointmentRecord) {
+    if (!confirm(`Excluir o agendamento de ${appt.customerName}?`)) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/appointments/${appt.id}`, {
+        method: "DELETE",
+        headers,
+      });
+      if (res.ok) loadData();
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleSaveReschedule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rescheduleTarget) return;
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/appointments/${rescheduleTarget.id}`, {
+        method: "PATCH",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: rescheduleDate,
+          startTime: rescheduleTime,
+          status: "confirmed",
+        }),
+      });
+      if (res.ok) {
+        setRescheduleTarget(null);
+        loadData();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const todayStr = getFortalezaNow().dateStr;
+
+  const filtered = useMemo(() => {
+    if (filter === "today") {
+      return appointments.filter((a) => a.date === todayStr);
+    }
+    if (filter === "date" && pickedDate) {
+      return appointments.filter((a) => a.date === pickedDate);
+    }
+    if (filter === "upcoming") {
+      return appointments.filter(
+        (a) => a.status === "confirmed" && a.date >= todayStr
+      );
+    }
+    return appointments;
+  }, [appointments, filter, pickedDate, todayStr]);
+
+  return (
+    <div className="space-y-4">
+      {/* Topo com botão Novo Agendamento (WhatsApp Parser ou Manual) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <button
+          type="button"
+          onClick={openNewBookingModal}
+          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-bold text-zinc-950 hover:bg-orange-400 active:scale-[0.99] transition cursor-pointer shadow-lg shadow-orange-950/40"
+        >
+          <Plus className="w-4 h-4 stroke-[3]" />
+          Cadastrar Horário (Colar WhatsApp)
+        </button>
+
+        <button
+          type="button"
+          onClick={loadData}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-xs font-semibold text-zinc-300 hover:border-orange-500/50 cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          Atualizar
+        </button>
+      </div>
+
+      {/* Filtros */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            ["upcoming", "Próximos"],
+            ["today", "Hoje"],
+            ["all", `Todos (${appointments.length})`],
+          ] as const
+        ).map(([val, label]) => (
+          <button
+            key={val}
+            type="button"
+            onClick={() => setFilter(val)}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+              filter === val
+                ? "bg-orange-500 text-zinc-950 border-orange-500"
+                : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-zinc-200"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+
+        <input
+          type="date"
+          value={pickedDate}
+          onChange={(e) => {
+            setPickedDate(e.target.value);
+            if (e.target.value) setFilter("date");
+          }}
+          className="rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-200 focus:border-orange-500 focus:outline-none"
+        />
+      </div>
+
+      {errorMsg && (
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="py-12 flex items-center justify-center gap-2 text-sm text-zinc-400">
+          <Loader2 className="w-5 h-5 animate-spin text-orange-500" />
+          Carregando agenda...
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-950/60 p-8 text-center text-xs text-zinc-400 space-y-2">
+          <p className="text-sm text-zinc-200 font-semibold">
+            Nenhum horário cadastrado neste filtro
+          </p>
+          <p>
+            Toque em <strong>Cadastrar Horário</strong> acima para colar uma mensagem do WhatsApp ou lançar manualmente.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((appt) => {
+            const isConfirmed = appt.status === "confirmed";
+            const waDigits = appt.phone.replace(/\D/g, "");
+            const waUrl = `https://wa.me/55${waDigits}?text=${encodeURIComponent(
+              `Olá ${appt.customerName}! Seu horário de ${appt.serviceName} na Lorak Barbearia está confirmado para ${formatDateBR(appt.date)} às ${appt.startTime}.`
+            )}`;
+
+            return (
+              <div
+                key={appt.id}
+                className={`rounded-2xl border bg-zinc-950/90 p-4 space-y-3 ${
+                  isConfirmed
+                    ? "border-zinc-800"
+                    : "border-red-500/30 opacity-75"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span
+                      className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        isConfirmed
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : "bg-red-500/15 text-red-300"
+                      }`}
+                    >
+                      {isConfirmed ? "Confirmado (Bloqueado no site)" : "Cancelado"}
+                    </span>
+                    <h3 className="text-base font-bold text-white mt-1">
+                      {appt.customerName}
+                    </h3>
+                    <p className="text-xs text-zinc-400">
+                      {appt.serviceName} • {appt.barberName}
+                    </p>
+                  </div>
+                  {appt.priceCents > 0 && (
+                    <span className="text-sm font-bold text-orange-400">
+                      {formatPriceBRL(appt.priceCents)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/80 px-3 py-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-200">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-orange-500" />
+                    {formatDateBR(appt.date)}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                    <Clock className="w-3.5 h-3.5 text-orange-500" />
+                    {appt.startTime} - {appt.endTime}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                    <User className="w-3.5 h-3.5 text-orange-500" />
+                    {formatPhoneDisplay(appt.phone)}
+                  </span>
+                </div>
+
+                {appt.notes && (
+                  <p className="text-xs text-zinc-400 italic">
+                    Obs: {appt.notes}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-emerald-400 hover:border-emerald-500/50 transition"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    WhatsApp
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRescheduleTarget(appt);
+                      setRescheduleDate(appt.date);
+                      setRescheduleTime(appt.startTime);
+                    }}
+                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-orange-500/50 cursor-pointer"
+                  >
+                    Remarcar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleStatus(appt)}
+                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:border-amber-500/50 cursor-pointer"
+                  >
+                    {isConfirmed ? "Cancelar" : "Reativar"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(appt)}
+                    className="ml-auto p-1.5 rounded-lg text-zinc-500 hover:text-red-400 cursor-pointer"
+                    aria-label="Excluir"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* MODAL: CADASTRAR HORÁRIO (PARSER WHATSAPP + MANUAL) */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4">
+          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-zinc-800 bg-zinc-950 p-5 sm:p-6 max-h-[92vh] overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-xl uppercase tracking-wide text-white">
+                  Cadastrar Horário
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Cole a mensagem do cliente do WhatsApp ou preencha na mão.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="w-8 h-8 rounded-lg border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Bloco Parser WhatsApp */}
+            <div className="rounded-xl border border-orange-500/30 bg-orange-500/5 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-orange-400">
+                  Leitor de Mensagem do WhatsApp
+                </span>
+                <button
+                  type="button"
+                  onClick={handlePasteFromClipboard}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-orange-500/20 border border-orange-500/40 px-2.5 py-1 text-[11px] font-bold text-orange-200 hover:bg-orange-500 hover:text-zinc-950 transition cursor-pointer"
+                >
+                  <ClipboardPaste className="w-3.5 h-3.5" />
+                  Colar e Ler
+                </button>
+              </div>
+
+              <textarea
+                rows={4}
+                value={rawWhatsappText}
+                onChange={(e) => setRawWhatsappText(e.target.value)}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData.getData("text");
+                  if (pasted) {
+                    setTimeout(() => applyParsedMessage(pasted), 30);
+                  }
+                }}
+                placeholder="Cole aqui a mensagem enviada pelo cliente no WhatsApp..."
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 p-2.5 text-xs text-white placeholder:text-zinc-500 focus:border-orange-500 focus:outline-none"
+              />
+
+              <button
+                type="button"
+                onClick={() => applyParsedMessage(rawWhatsappText)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-900 py-1.5 text-xs font-semibold text-zinc-200 hover:border-orange-500/60 cursor-pointer"
+              >
+                Interpretar mensagem colada
+              </button>
+
+              {parseFeedback && (
+                <div
+                  className={`flex items-start gap-2 rounded-lg p-2.5 text-xs border ${
+                    parseFeedback.type === "success"
+                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                      : "bg-amber-500/10 border-amber-500/40 text-amber-200"
+                  }`}
+                >
+                  {parseFeedback.type === "success" ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{parseFeedback.text}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Formulário (preenchido pelo parser ou na mão) */}
+            <form onSubmit={handleCreateSubmit} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs text-zinc-300">Cliente *</label>
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Nome do cliente"
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-zinc-300">Telefone com DDD *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={phoneInput}
+                    onChange={(e) => setPhoneInput(formatPhoneInput(e.target.value))}
+                    placeholder="(85) 99999-9999"
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs text-zinc-300">Data *</label>
+                  <input
+                    type="date"
+                    required
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-zinc-300">Horário *</label>
+                  <input
+                    type="time"
+                    required
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {services.length > 0 && (
+                <div className="space-y-1">
+                  <label className="text-xs text-zinc-300">Serviço</label>
+                  <select
+                    value={serviceId}
+                    onChange={(e) => setServiceId(e.target.value)}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
+                  >
+                    {services.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.durationMinutes}m — {formatPriceBRL(s.priceCents)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {barbers.length > 0 && (
+                <div className="space-y-1">
+                  <label className="text-xs text-zinc-300">Profissional</label>
+                  <select
+                    value={barberId}
+                    onChange={(e) => setBarberId(e.target.value)}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
+                  >
+                    {barbers.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-xs text-zinc-300">Observação</label>
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Opcional"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
+                />
+              </div>
+
+              {formError && (
+                <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-300">
+                  {formError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-xl bg-orange-500 py-3 text-sm font-bold text-zinc-950 hover:bg-orange-400 disabled:opacity-50 cursor-pointer"
+              >
+                {submitting ? "Salvando..." : "Salvar e Bloquear Horário no Site"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL REMARCAR */}
+      {rescheduleTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <form
+            onSubmit={handleSaveReschedule}
+            className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-4"
+          >
+            <h3 className="font-display text-lg uppercase text-white">
+              Remarcar — {rescheduleTarget.customerName}
+            </h3>
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                type="date"
+                required
+                value={rescheduleDate}
+                onChange={(e) => setRescheduleDate(e.target.value)}
+                className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+              />
+              <input
+                type="time"
+                required
+                value={rescheduleTime}
+                onChange={(e) => setRescheduleTime(e.target.value)}
+                className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRescheduleTarget(null)}
+                className="rounded-xl border border-zinc-800 px-4 py-2 text-xs text-zinc-300 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-orange-500 px-4 py-2 text-xs font-bold text-zinc-950 cursor-pointer"
+              >
+                Salvar novo horário
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

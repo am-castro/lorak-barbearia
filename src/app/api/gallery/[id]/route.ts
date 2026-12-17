@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AdminAuthError, verifyAdminRequest } from "@/lib/admin-auth";
 import { deleteGalleryImage } from "@/lib/gallery-store";
 
 export async function DELETE(
@@ -6,18 +7,14 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    await verifyAdminRequest(request);
     const { id } = await context.params;
-    let adminPin: string | undefined;
-    try {
-      const body = await request.json();
-      if (body?.adminPin) adminPin = String(body.adminPin);
-    } catch {
-      // body optional
-    }
-
-    await deleteGalleryImage(id, adminPin);
+    await deleteGalleryImage(id);
     return NextResponse.json({ ok: true });
   } catch (error) {
+    if (error instanceof AdminAuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     const message =
       error instanceof Error ? error.message : "Erro ao remover imagem.";
     return NextResponse.json({ error: message }, { status: 400 });

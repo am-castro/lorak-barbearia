@@ -12,6 +12,7 @@ export interface BarbershopScheduleSettings {
   openingHours: DaySchedule[];
   slotIntervalMinutes: number;
   blockedDates: string[]; // ["YYYY-MM-DD"]
+  whatsappPhone: string; // digits only (DDD + number), e.g. "85999999999"
   updatedAt?: string;
 }
 
@@ -24,6 +25,7 @@ export function getDefaultScheduleSettings(): BarbershopScheduleSettings {
     openingHours: OPENING_HOURS.map((d) => ({ ...d })),
     slotIntervalMinutes: BARBERSHOP_INFO.slotIntervalMinutes,
     blockedDates: [],
+    whatsappPhone: "",
   };
 }
 
@@ -67,10 +69,15 @@ function sanitizeSettings(raw: Partial<BarbershopScheduleSettings>): BarbershopS
       ).sort()
     : [];
 
+  const rawWa = typeof raw.whatsappPhone === "string" ? raw.whatsappPhone.replace(/\D/g, "") : "";
+  const whatsappPhone =
+    rawWa.startsWith("55") && rawWa.length >= 12 ? rawWa.slice(2, 13) : rawWa.slice(0, 11);
+
   return {
     openingHours,
     slotIntervalMinutes,
     blockedDates,
+    whatsappPhone,
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : undefined,
   };
 }
@@ -100,7 +107,9 @@ export async function getScheduleSettings(): Promise<BarbershopScheduleSettings>
 export async function saveScheduleSettings(
   input: Partial<BarbershopScheduleSettings>
 ): Promise<BarbershopScheduleSettings> {
+  const current = await getScheduleSettings();
   const sanitized = sanitizeSettings({
+    ...current,
     ...input,
     updatedAt: new Date().toISOString(),
   });

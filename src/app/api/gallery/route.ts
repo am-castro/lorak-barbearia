@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AdminAuthError, verifyAdminRequest } from "@/lib/admin-auth";
 import {
   createGalleryImage,
   getGalleryStorageInfo,
@@ -23,13 +24,13 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
+    await verifyAdminRequest(request);
     const body = await request.json();
     const image = await createGalleryImage({
       title: String(body.title ?? ""),
       category: String(body.category ?? "Fade"),
       caption: body.caption ? String(body.caption) : "",
       imageBase64: String(body.imageBase64 ?? ""),
-      adminPin: body.adminPin ? String(body.adminPin) : undefined,
     });
 
     return NextResponse.json(
@@ -37,6 +38,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof AdminAuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     const message =
       error instanceof Error ? error.message : "Erro ao salvar imagem.";
     return NextResponse.json({ error: message }, { status: 400 });

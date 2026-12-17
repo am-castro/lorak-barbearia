@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AdminAuthError, verifyAdminRequest } from "@/lib/admin-auth";
 import {
   getScheduleSettings,
   saveScheduleSettings,
@@ -19,14 +20,20 @@ export async function GET() {
 
 export async function PUT(request: NextRequest) {
   try {
+    await verifyAdminRequest(request);
     const body = await request.json();
     const settings = await saveScheduleSettings({
       openingHours: body.openingHours,
       slotIntervalMinutes: body.slotIntervalMinutes,
       blockedDates: body.blockedDates,
+      whatsappPhone:
+        typeof body.whatsappPhone === "string" ? body.whatsappPhone : undefined,
     });
     return NextResponse.json({ settings });
   } catch (error) {
+    if (error instanceof AdminAuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     const message =
       error instanceof Error
         ? error.message

@@ -7,8 +7,10 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Copy,
+  ExternalLink,
   Loader2,
-  MapPin,
+  MessageCircle,
   Phone,
   Scissors,
   Sparkles,
@@ -21,9 +23,7 @@ import {
   type BarberProfile,
   type ServiceItem,
 } from "@/config/barbershop";
-import type { AppointmentRecord } from "@/lib/appointments-store";
 import {
-  formatPhoneDisplay,
   formatPhoneInput,
   isValidBrazilianPhone,
   normalizePhone,
@@ -34,26 +34,39 @@ import {
   type AvailableDateOption,
   type TimeSlotOption,
 } from "@/lib/schedule";
-import { CalendarButtons } from "@/components/CalendarButtons";
+import {
+  buildWhatsAppBookingMessage,
+  buildWhatsAppUrl,
+} from "@/lib/whatsapp-booking";
 
 const PHONE_STORAGE_KEY = "lorak_customer_phone";
 const NAME_STORAGE_KEY = "lorak_customer_name";
 
 interface BookingFlowProps {
   initialServiceId?: string;
-  onBookingCreated?: (appointment: AppointmentRecord) => void;
   onGoToMyAppointments?: (phone: string) => void;
+}
+
+interface PreparedWhatsAppRequest {
+  message: string;
+  whatsappUrl: string;
+  customerName: string;
+  phone: string;
+  serviceName?: string;
+  barberName?: string;
+  date: string;
+  startTime: string;
 }
 
 export function BookingFlow({
   initialServiceId,
-  onBookingCreated,
   onGoToMyAppointments,
 }: BookingFlowProps) {
   const [catalogLoading, setCatalogLoading] = useState<boolean>(true);
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [activeBarbers, setActiveBarbers] = useState<BarberProfile[]>([]);
   const [upcomingDates, setUpcomingDates] = useState<AvailableDateOption[]>([]);
+  const [barbershopWhatsapp, setBarbershopWhatsapp] = useState<string>("");
 
   const hasServices = services.length > 0;
   const hasBarbers = activeBarbers.length > 0;
@@ -71,10 +84,10 @@ export function BookingFlow({
   const [notes, setNotes] = useState<string>("");
 
   const [highlightStep, setHighlightStep] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>("");
-  const [confirmedAppointment, setConfirmedAppointment] =
-    useState<AppointmentRecord | null>(null);
+  const [copied, setCopied] = useState<boolean>(false);
+  const [preparedRequest, setPreparedRequest] =
+    useState<PreparedWhatsAppRequest | null>(null);
 
   const barberRef = useRef<HTMLElement | null>(null);
   const dateRef = useRef<HTMLElement | null>(null);
@@ -100,9 +113,8 @@ export function BookingFlow({
     };
   }, []);
 
-  // Scroll automático garantido até a área de "Agendamento Solicitado!"
   useEffect(() => {
-    if (!confirmedAppointment) return;
+    if (!preparedRequest) return;
     const t = setTimeout(() => {
       confirmationRef.current?.scrollIntoView({
         behavior: "smooth",
@@ -110,9 +122,9 @@ export function BookingFlow({
       });
     }, 80);
     return () => clearTimeout(t);
-  }, [confirmedAppointment]);
+  }, [preparedRequest]);
 
-  // Carrega catálogo dinâmico (/api/catalog) e configurações de horário (/api/settings)
+  // Carrega catálogo dinâmico (/api/catalog) e configurações de horário + WhatsApp (/api/settings)
   useEffect(() => {
     let active = true;
 
@@ -165,6 +177,9 @@ export function BookingFlow({
         if (settingsRes.ok) {
           const setData = await settingsRes.json();
           setUpcomingDates(getUpcomingOpenDates(21, setData?.settings));
+          if (typeof setData?.settings?.whatsappPhone === "string") {
+            setBarbershopWhatsapp(setData.settings.whatsappPhone);
+          }
         } else {
           setUpcomingDates(getUpcomingOpenDates(21));
         }
@@ -193,7 +208,7 @@ export function BookingFlow({
     };
   }, [initialServiceId]);
 
-  // Busca horários disponíveis quando data (+ serviço se houver + barbeiro se houver) estiverem escolhidos
+  // Busca horários disponíveis (horários cadastrados pela barbeira no /admin já vêm bloqueados!)
   useEffect(() => {
     if (!selectedDate) {
       setSlots([]);
@@ -316,7 +331,7 @@ export function BookingFlow({
     }, 60);
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg("");
 
@@ -326,62 +341,73 @@ export function BookingFlow({
     }
 
     if (!isValidBrazilianPhone(phoneInput)) {
-      setErrorMsg("Informe um número de telefone válido com DDD (ex: (85) 99999-9999).");
+      setErrorMsg(
+        "Informe um número de telefone válido com DDD (ex: (85) 99999-9999)."
+      );
       return;
     }
 
     if (customerName.trim().length < 2) {
-      setErrorMsg("Informe seu nome para concluirmos a solicitação.");
+      setErrorMsg("Informe seu nome para enviar a solicitação.");
       return;
     }
 
-    setSubmitting(true);
+    const normalized = normalizePhone(phoneInput);
     try {
-      const normalized = normalizePhone(phoneInput);
-      const res = await fetch("/api/appointments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: normalized,
-          customerName: customerName.trim(),
-          serviceId: selectedService?.id ?? "geral",
-          barberId: !hasBarbers
-            ? "geral"
-            : hasSingleBarber
-              ? activeBarbers[0].id
-              : selectedBarberId,
-          date: selectedDate,
-          startTime: selectedTime,
-          notes: notes.trim(),
-        }),
-      });
+      localStorage.setItem(PHONE_STORAGE_KEY, normalized);
+      localStorage.setItem(NAME_STORAGE_KEY, customerName.trim());
+    } catch {
+      // ignore storage errors
+    }
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Não foi possível enviar a solicitação.");
-      }
+    const chosenBarberName = !hasBarbers
+      ? undefined
+      : hasSingleBarber
+        ? activeBarbers[0].name
+        : selectedBarberId === "any"
+          ? "Qualquer disponível"
+          : activeBarbers.find((b) => b.id === selectedBarberId)?.name;
 
-      try {
-        localStorage.setItem(PHONE_STORAGE_KEY, normalized);
-        localStorage.setItem(NAME_STORAGE_KEY, customerName.trim());
-      } catch {
-        // ignore storage errors
-      }
+    const message = buildWhatsAppBookingMessage({
+      customerName: customerName.trim(),
+      phone: normalized,
+      serviceName: selectedService?.name,
+      barberName: chosenBarberName,
+      date: selectedDate,
+      startTime: selectedTime,
+      notes: notes.trim(),
+    });
 
-      const created: AppointmentRecord = data.appointment;
-      setConfirmedAppointment(created);
-      onBookingCreated?.(created);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Erro ao solicitar agendamento."
-      );
-    } finally {
-      setSubmitting(false);
+    const whatsappUrl = buildWhatsAppUrl(barbershopWhatsapp, message);
+
+    setPreparedRequest({
+      message,
+      whatsappUrl,
+      customerName: customerName.trim(),
+      phone: normalized,
+      serviceName: selectedService?.name,
+      barberName: chosenBarberName,
+      date: selectedDate,
+      startTime: selectedTime,
+    });
+
+    // Abre o WhatsApp imediatamente com a mensagem padronizada
+    window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleCopyMessage() {
+    if (!preparedRequest) return;
+    try {
+      await navigator.clipboard.writeText(preparedRequest.message);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore
     }
   }
 
   function handleReset() {
-    setConfirmedAppointment(null);
+    setPreparedRequest(null);
     setSelectedService(null);
     if (!hasSingleBarber) setSelectedBarberId("");
     setSelectedDate("");
@@ -401,7 +427,7 @@ export function BookingFlow({
     );
   }
 
-  if (confirmedAppointment) {
+  if (preparedRequest) {
     return (
       <div
         ref={confirmationRef}
@@ -416,87 +442,56 @@ export function BookingFlow({
               Agendamento Solicitado!
             </h2>
             <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-              Sua solicitação foi enviada para {confirmedAppointment.barberName}. Assim que aprovada, você receberá confirmação — em caso de cancelamento ou ajuste, entraremos em contato pelo WhatsApp.
+              Envie a mensagem abaixo no WhatsApp da {BARBERSHOP_INFO.name}. Assim que a barbeira confirmar e cadastrar seu horário, ele aparecerá em{" "}
+              <strong className="text-zinc-200">Meus Agendamentos</strong>.
             </p>
           </div>
         </div>
 
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3 text-sm">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-800">
-            <div>
-              <p className="text-[11px] text-zinc-400 uppercase tracking-wider">Serviço</p>
-              <p className="text-base font-semibold text-white">
-                {confirmedAppointment.serviceName}
-              </p>
-            </div>
-            {confirmedAppointment.priceCents > 0 && (
-              <span className="text-base font-bold text-orange-400">
-                {formatPriceBRL(confirmedAppointment.priceCents)}
-              </span>
-            )}
+        <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-orange-400">
+              Mensagem formatada para o WhatsApp
+            </span>
+            <button
+              type="button"
+              onClick={handleCopyMessage}
+              className="inline-flex items-center gap-1.5 text-xs text-zinc-300 hover:text-orange-400 transition cursor-pointer"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-400">Copiada!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar</span>
+                </>
+              )}
+            </button>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div className="flex items-start gap-2.5">
-              <Calendar className="w-4 h-4 text-orange-500 mt-0.5 shrink-0" />
-              <div>
-                <p className="text-xs text-zinc-400">Data e Horário</p>
-                <p className="text-zinc-100 font-medium">
-                  {formatDateBR(confirmedAppointment.date)}
-                </p>
-                <p className="text-orange-400 font-semibold">
-                  {confirmedAppointment.startTime} às {confirmedAppointment.endTime}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <User className="w-4 h-4 text-orange-500 mt-0.5 shrink-0" />
-              <div>
-                <p className="text-xs text-zinc-400">Profissional</p>
-                <p className="text-zinc-100 font-medium">
-                  {confirmedAppointment.barberName}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <Phone className="w-4 h-4 text-orange-500 mt-0.5 shrink-0" />
-              <div>
-                <p className="text-xs text-zinc-400">Cliente / Telefone</p>
-                <p className="text-zinc-100 font-medium">
-                  {confirmedAppointment.customerName}
-                </p>
-                <p className="text-zinc-400 text-xs">
-                  {formatPhoneDisplay(confirmedAppointment.phone)}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <MapPin className="w-4 h-4 text-orange-500 mt-0.5 shrink-0" />
-              <div>
-                <p className="text-xs text-zinc-400">Local</p>
-                <p className="text-zinc-200 text-xs leading-relaxed">
-                  {BARBERSHOP_INFO.addressShort}
-                </p>
-              </div>
-            </div>
-          </div>
+          <pre className="text-xs text-zinc-200 whitespace-pre-wrap font-sans leading-relaxed bg-zinc-950/70 rounded-lg p-3 border border-zinc-800/80">
+            {preparedRequest.message}
+          </pre>
         </div>
 
-        <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400 text-center sm:text-left">
-            Adicionar à sua agenda
-          </p>
-          <CalendarButtons appointment={confirmedAppointment} />
-        </div>
+        <a
+          href={preparedRequest.whatsappUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#25D366] px-6 py-3.5 text-sm font-bold text-zinc-950 hover:brightness-110 active:scale-[0.99] transition shadow-lg shadow-emerald-950/40"
+        >
+          <MessageCircle className="w-5 h-5" />
+          Abrir WhatsApp e Enviar Solicitação
+          <ExternalLink className="w-4 h-4" />
+        </a>
 
         <div className="pt-1 flex flex-col sm:flex-row gap-2.5">
           {onGoToMyAppointments && (
             <button
               type="button"
-              onClick={() => onGoToMyAppointments(confirmedAppointment.phone)}
+              onClick={() => onGoToMyAppointments(preparedRequest.phone)}
               className="flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-200 hover:border-orange-500/60 hover:text-white transition cursor-pointer"
             >
               Ver meus agendamentos
@@ -507,14 +502,13 @@ export function BookingFlow({
             onClick={handleReset}
             className="flex-1 rounded-xl bg-zinc-800/80 px-4 py-2.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800 transition cursor-pointer"
           >
-            Fazer novo agendamento
+            Fazer nova solicitação
           </button>
         </div>
       </div>
     );
   }
 
-  // Numeração dinâmica dos passos conforme as seções realmente existentes
   let stepCounter = 0;
   const serviceStepNum = hasServices ? ++stepCounter : 0;
   const barberStepNum = hasBarbers ? ++stepCounter : 0;
@@ -530,7 +524,7 @@ export function BookingFlow({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {/* SERVIÇOS — só aparece se houver serviços cadastrados no admin */}
+      {/* SERVIÇOS */}
       {hasServices && (
         <section className="scroll-mt-20 rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-4 sm:p-6 space-y-3.5">
           <div className="flex items-center gap-2.5">
@@ -588,7 +582,7 @@ export function BookingFlow({
         </section>
       )}
 
-      {/* PROFISSIONAL — só aparece se houver barbeiros ativos cadastrados no admin */}
+      {/* PROFISSIONAL */}
       {showBarberSection && (
         <section
           ref={barberRef}
@@ -794,7 +788,7 @@ export function BookingFlow({
         </section>
       )}
 
-      {/* DADOS DO CLIENTE */}
+      {/* DADOS DO CLIENTE -> ABRE WHATSAPP */}
       {showFormSection && (
         <section
           ref={formRef}
@@ -809,7 +803,7 @@ export function BookingFlow({
               {formStepNum}
             </span>
             <h2 className="font-display text-lg uppercase tracking-wide text-white">
-              Confirmar com seu Telefone
+              Enviar pelo WhatsApp
             </h2>
           </div>
 
@@ -819,7 +813,7 @@ export function BookingFlow({
                 htmlFor="booking-phone"
                 className="block text-xs font-medium text-zinc-300"
               >
-                WhatsApp / Telefone com DDD *
+                Seu WhatsApp / Telefone com DDD *
               </label>
               <div className="relative">
                 <Phone className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -905,20 +899,10 @@ export function BookingFlow({
 
             <button
               type="submit"
-              disabled={submitting}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-6 py-3.5 text-sm font-bold text-zinc-950 hover:bg-orange-400 disabled:opacity-50 active:scale-[0.99] transition cursor-pointer shadow-lg shadow-orange-950/40"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#25D366] px-6 py-3.5 text-sm font-bold text-zinc-950 hover:brightness-110 active:scale-[0.99] transition cursor-pointer shadow-lg shadow-emerald-950/40"
             >
-              {submitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Enviando...
-                </>
-              ) : (
-                <>
-                  <Check className="w-4 h-4 stroke-[3]" />
-                  Solicitar Agendamento
-                </>
-              )}
+              <MessageCircle className="w-4 h-4" />
+              Solicitar no WhatsApp
             </button>
           </div>
         </section>

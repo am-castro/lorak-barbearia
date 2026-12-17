@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AdminAuthError, verifyAdminRequest } from "@/lib/admin-auth";
 import { getCatalog, saveCatalog } from "@/lib/catalog-store";
 
 export async function GET() {
@@ -16,6 +17,7 @@ export async function GET() {
 
 export async function PUT(request: NextRequest) {
   try {
+    await verifyAdminRequest(request);
     const body = await request.json();
     const catalog = await saveCatalog({
       services: body.services,
@@ -23,6 +25,9 @@ export async function PUT(request: NextRequest) {
     });
     return NextResponse.json(catalog);
   } catch (error) {
+    if (error instanceof AdminAuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     const message =
       error instanceof Error
         ? error.message

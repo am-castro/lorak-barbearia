@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AdminAuthError, verifyAdminRequest } from "@/lib/admin-auth";
 import {
   adminDeleteAppointment,
   adminUpdateAppointment,
@@ -9,6 +10,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    await verifyAdminRequest(request);
     const { id } = await context.params;
     const body = await request.json();
     const validStatuses = ["pending", "confirmed", "rejected", "cancelled"];
@@ -24,6 +26,9 @@ export async function PATCH(
     });
     return NextResponse.json({ appointment });
   } catch (error) {
+    if (error instanceof AdminAuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     const message =
       error instanceof Error ? error.message : "Erro ao atualizar agendamento.";
     return NextResponse.json({ error: message }, { status: 400 });
@@ -31,14 +36,18 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    await verifyAdminRequest(request);
     const { id } = await context.params;
     await adminDeleteAppointment(id);
     return NextResponse.json({ ok: true });
   } catch (error) {
+    if (error instanceof AdminAuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     const message =
       error instanceof Error ? error.message : "Erro ao excluir agendamento.";
     return NextResponse.json({ error: message }, { status: 400 });

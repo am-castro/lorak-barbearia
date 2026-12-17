@@ -1,0 +1,370 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User as FirebaseUser,
+} from "firebase/auth";
+import {
+  AlertCircle,
+  Calendar,
+  Clock,
+  Image as ImageIcon,
+  Loader2,
+  LogOut,
+  Scissors,
+  Settings,
+  ShieldAlert,
+  Share,
+} from "lucide-react";
+import { BARBERSHOP_INFO } from "@/config/barbershop";
+import { createGoogleProvider, getClientAuth } from "@/lib/firebase-client";
+import { AdminAgendaTab } from "@/components/admin/AdminAgendaTab";
+import { AdminCatalogTab } from "@/components/admin/AdminCatalogTab";
+import { AdminGalleryTab } from "@/components/admin/AdminGalleryTab";
+import { AdminHoursTab } from "@/components/admin/AdminHoursTab";
+import { AdminAccessTab } from "@/components/admin/AdminAccessTab";
+
+type AdminTabKey = "agenda" | "catalog" | "gallery" | "hours" | "access";
+
+export default function AdminPage() {
+  const [authLoading, setAuthLoading] = useState(true);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [authorized, setAuthorized] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string>("");
+  const [signingIn, setSigningIn] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<AdminTabKey>("agenda");
+  const [showIosTip, setShowIosTip] = useState(false);
+
+  const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    const auth = await getClientAuth();
+    const user = auth.currentUser;
+    if (!user) throw new Error("Usuário não autenticado.");
+    const token = await user.getIdToken();
+    return { Authorization: `Bearer ${token}` };
+  }, []);
+
+  const verifyAccess = useCallback(async (user: FirebaseUser) => {
+    setAuthError("");
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch("/api/admin/access", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthorized(false);
+        setAuthError(
+          data?.error || "Esta conta não tem permissão para acessar o painel."
+        );
+        return;
+      }
+      setAuthorized(true);
+    } catch {
+      setAuthorized(false);
+      setAuthError("Erro ao verificar permissão de acesso.");
+    }
+  }, []);
+
+  useEffect(() => {
+    let unsub: (() => void) | undefined;
+    let active = true;
+
+    // Detect iOS Safari not yet added to Home Screen
+    const ua = navigator.userAgent || "";
+    const isIos = /iPhone|iPad|iPod/i.test(ua);
+    const isStandalone =
+      window.matchMedia?.("(display-mode: standalone)").matches ||
+      (navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (isIos && !isStandalone) {
+      setShowIosTip(true);
+    }
+
+    getClientAuth()
+      .then((auth) => {
+        if (!active) return;
+        unsub = onAuthStateChanged(auth, async (user) => {
+          if (!active) return;
+          setFirebaseUser(user);
+          if (user) {
+            await verifyAccess(user);
+          } else {
+            setAuthorized(false);
+            setAuthError("");
+          }
+          setAuthLoading(false);
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAuthError(err instanceof Error ? err.message : "Erro no Firebase Auth.");
+        setAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [verifyAccess]);
+
+  async function handleGoogleLogin() {
+    setSigningIn(true);
+    setAuthError("");
+    try {
+      const auth = await getClientAuth();
+      const provider = createGoogleProvider();
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (popupErr: unknown) {
+        const code = (popupErr as { code?: string })?.code ?? "";
+        if (
+          code === "auth/popup-blocked" ||
+          code === "auth/operation-not-supported-in-this-environment"
+        ) {
+          await signInWithRedirect(auth, provider);
+          return;
+        }
+        throw popupErr;
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Não foi possível fazer login.";
+      setAuthError(msg);
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  async function handleLogout() {
+    const auth = await getClientAuth();
+    await signOut(auth);
+    setAuthorized(false);
+    setAuthError("");
+  }
+
+  // Tela de carregamento
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 p-6">
+        <Loader2 className="w-7 h-7 animate-spin text-orange-500" />
+        <p className="text-xs text-zinc-400">Verificando acesso seguro...</p>
+      </div>
+    );
+  }
+
+  // Tela de Login ou Acesso Negado
+  if (!firebaseUser || !authorized) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-3xl border border-zinc-800 bg-zinc-950/95 p-6 sm:p-7 space-y-6 shadow-2xl">
+          <div className="flex flex-col items-center text-center space-y-3">
+            <div className="w-20 h-20 rounded-2xl overflow-hidden border border-orange-500/40 bg-black">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo-lorak.jpg"
+                alt="Lorak Barbearia"
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-orange-400">
+                Painel Administrativo PWA
+              </p>
+              <h1 className="font-display text-2xl uppercase tracking-wide text-white mt-0.5">
+                {BARBERSHOP_INFO.name}
+              </h1>
+              <p className="text-xs text-zinc-400 mt-1">
+                Acesso restrito aos e-mails autorizados.
+              </p>
+            </div>
+          </div>
+
+          {authError && (
+            <div className="rounded-xl border border-red-500/35 bg-red-500/10 p-3.5 text-xs text-red-200 flex items-start gap-2">
+              {firebaseUser ? (
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" />
+              )}
+              <span>{authError}</span>
+            </div>
+          )}
+
+          {!firebaseUser ? (
+            <button
+              type="button"
+              disabled={signingIn}
+              onClick={handleGoogleLogin}
+              className="w-full inline-flex items-center justify-center gap-2.5 rounded-xl bg-white px-4 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200 disabled:opacity-60 transition cursor-pointer"
+            >
+              {signingIn ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                  />
+                </svg>
+              )}
+              Entrar com Google
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 py-3 text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              Trocar conta Google
+            </button>
+          )}
+
+          <div className="text-center">
+            <Link
+              href="/"
+              className="text-xs text-zinc-500 hover:text-orange-400 transition"
+            >
+              ← Voltar ao site da barbearia
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const tabTitles: Record<AdminTabKey, string> = {
+    agenda: "Agenda & WhatsApp",
+    catalog: "Serviços & Barbeiros",
+    gallery: "Galeria do Site",
+    hours: "Horários & Folgas",
+    access: "Config & Acessos",
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col pb-24">
+      <div className="h-1 w-full bg-gradient-to-r from-red-600 via-white to-blue-600 opacity-80" />
+
+      {/* Top bar fixa */}
+      <header className="sticky top-0 z-40 border-b border-zinc-800/90 bg-[#070709]/92 backdrop-blur-lg">
+        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg overflow-hidden border border-orange-500/40 bg-black shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo-lorak.jpg"
+                alt="Lorak Admin"
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <div className="min-w-0 leading-tight">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-orange-400">
+                Lorak Admin
+              </p>
+              <h1 className="text-sm font-bold text-white truncate">
+                {tabTitles[activeTab]}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden sm:inline text-[11px] text-zinc-400 max-w-[160px] truncate">
+              {firebaseUser.email}
+            </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sair"
+              className="p-2 rounded-lg border border-zinc-800 text-zinc-400 hover:text-red-400 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-2xl w-full mx-auto px-4 pt-4 space-y-4">
+        {/* Dica discreta de instalação PWA no Safari iOS */}
+        {showIosTip && (
+          <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-3 flex items-center justify-between gap-2 text-xs text-orange-200">
+            <span className="flex items-center gap-2">
+              <Share className="w-4 h-4 text-orange-400 shrink-0" />
+              No Safari, toque em <strong>Compartilhar → Adicionar à Tela de Início</strong> para usar como app!
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowIosTip(false)}
+              className="text-orange-300 font-bold px-1 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {activeTab === "agenda" && (
+          <AdminAgendaTab getAuthHeaders={getAuthHeaders} />
+        )}
+        {activeTab === "catalog" && (
+          <AdminCatalogTab getAuthHeaders={getAuthHeaders} />
+        )}
+        {activeTab === "gallery" && (
+          <AdminGalleryTab getAuthHeaders={getAuthHeaders} />
+        )}
+        {activeTab === "hours" && (
+          <AdminHoursTab getAuthHeaders={getAuthHeaders} />
+        )}
+        {activeTab === "access" && (
+          <AdminAccessTab getAuthHeaders={getAuthHeaders} />
+        )}
+      </main>
+
+      {/* Bottom Navigation estilo app nativo iOS/PWA */}
+      <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-zinc-800/90 bg-[#0A0A0D]/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom)]">
+        <div className="max-w-2xl mx-auto grid grid-cols-5 h-16">
+          {(
+            [
+              ["agenda", "Agenda", Calendar],
+              ["catalog", "Catálogo", Scissors],
+              ["gallery", "Fotos", ImageIcon],
+              ["hours", "Horários", Clock],
+              ["access", "Config", Settings],
+            ] as const
+          ).map(([key, label, Icon]) => {
+            const active = activeTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setActiveTab(key)}
+                className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition cursor-pointer ${
+                  active ? "text-orange-400" : "text-zinc-500 hover:text-zinc-300"
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}
