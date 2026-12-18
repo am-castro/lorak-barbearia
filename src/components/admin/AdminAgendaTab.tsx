@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   Calendar,
+  Check,
   CheckCircle2,
   ClipboardPaste,
   Clock,
+  Copy,
   DollarSign,
   GitMerge,
   Loader2,
@@ -40,8 +42,10 @@ import {
 import {
   formatDateBR,
   getFortalezaNow,
+  getUpcomingOpenDates,
   minutesToTime,
   timeToMinutes,
+  type TimeSlotOption,
 } from "@/lib/schedule";
 import {
   DEFAULT_PAYMENT_METHODS,
@@ -107,6 +111,14 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [rescheduleTime, setRescheduleTime] = useState("");
   const [rescheduleDuration, setRescheduleDuration] = useState<number>(30);
   const [mergingId, setMergingId] = useState<string | null>(null);
+
+  // Modal de Horários Livres (para copiar e enviar no WhatsApp)
+  const [freeSlotsOpen, setFreeSlotsOpen] = useState(false);
+  const [freeSlotsDate, setFreeSlotsDate] = useState("");
+  const [freeSlotsList, setFreeSlotsList] = useState<string[]>([]);
+  const [loadingFreeSlots, setLoadingFreeSlots] = useState(false);
+  const [freeSlotsClosed, setFreeSlotsClosed] = useState(false);
+  const [copiedFreeSlots, setCopiedFreeSlots] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -566,6 +578,79 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     }
   }
 
+  async function loadFreeSlotsForDate(targetDate: string) {
+    setFreeSlotsDate(targetDate);
+    setLoadingFreeSlots(true);
+    setFreeSlotsClosed(false);
+    setCopiedFreeSlots(false);
+    try {
+      const svcId = services[0]?.id ?? "geral";
+      const bId = barbers[0]?.id ?? "geral";
+      const params = new URLSearchParams({
+        date: targetDate,
+        serviceId: svcId,
+        barberId: bId,
+      });
+      const res = await fetch(`/api/availability?${params.toString()}`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setFreeSlotsClosed(Boolean(data.closed));
+        const slotsArr: TimeSlotOption[] = Array.isArray(data.slots)
+          ? data.slots
+          : [];
+        setFreeSlotsList(
+          slotsArr.filter((s) => s.available).map((s) => s.time)
+        );
+      } else {
+        setFreeSlotsList([]);
+      }
+    } catch {
+      setFreeSlotsList([]);
+    } finally {
+      setLoadingFreeSlots(false);
+    }
+  }
+
+  function openFreeSlotsModal() {
+    const initial = getFortalezaNow().dateStr;
+    setFreeSlotsOpen(true);
+    loadFreeSlotsForDate(initial);
+  }
+
+  const freeSlotsMessage = useMemo(() => {
+    if (!freeSlotsDate) return "";
+    if (freeSlotsClosed) {
+      return `Olá! Na data *${formatDateBR(freeSlotsDate)}* a Lorak Barbearia estará fechada. 💈`;
+    }
+    if (freeSlotsList.length === 0) {
+      return `Olá! Para *${formatDateBR(freeSlotsDate)}* já estamos com a agenda lotada na Lorak Barbearia. 💈`;
+    }
+    return [
+      "*Horários disponíveis — Lorak Barbearia* 💈",
+      `📅 ${formatDateBR(freeSlotsDate)}`,
+      "",
+      `⏰ ${freeSlotsList.join(" • ")}`,
+      "",
+      "Escolha e solicite o seu aqui:",
+      "https://lorak-barbearia.vercel.app/agendar",
+    ].join("\n");
+  }, [freeSlotsDate, freeSlotsClosed, freeSlotsList]);
+
+  async function handleCopyFreeSlots() {
+    if (!freeSlotsMessage) return;
+    try {
+      await navigator.clipboard.writeText(freeSlotsMessage);
+      setCopiedFreeSlots(true);
+      setTimeout(() => setCopiedFreeSlots(false), 2200);
+    } catch {
+      // ignore
+    }
+  }
+
+  const upcomingQuickDates = useMemo(() => getUpcomingOpenDates(7), []);
+
   const todayStr = getFortalezaNow().dateStr;
 
   const filtered = useMemo(() => {
@@ -585,15 +670,24 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
 
   return (
     <div className="space-y-4">
-      {/* Topo com botão Novo Agendamento (WhatsApp Parser ou Manual) */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      {/* Topo com botão Novo Agendamento + Horários Livres */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={openNewBookingModal}
           className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-bold text-zinc-950 hover:bg-orange-400 active:scale-[0.99] transition cursor-pointer shadow-lg shadow-orange-950/40"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
-          Cadastrar Horário (Colar WhatsApp)
+          Cadastrar Horário
+        </button>
+
+        <button
+          type="button"
+          onClick={openFreeSlotsModal}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950 transition cursor-pointer"
+        >
+          <Copy className="w-3.5 h-3.5" />
+          Horários Livres
         </button>
 
         <button
@@ -602,7 +696,6 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
           className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-xs font-semibold text-zinc-300 hover:border-orange-500/50 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          Atualizar
         </button>
       </div>
 
@@ -1200,6 +1293,128 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                 {submitting ? "Salvando..." : "Salvar e Bloquear Horário no Site"}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL HORÁRIOS LIVRES (COPIAR E ENVIAR NO WHATSAPP) */}
+      {freeSlotsOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-lg uppercase text-white">
+                  Horários Disponíveis
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Veja os horários sem agendamento e copie para enviar no WhatsApp.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFreeSlotsOpen(false)}
+                className="text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Atalhos de datas + date picker */}
+            <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              {upcomingQuickDates.map((d) => {
+                const active = freeSlotsDate === d.date;
+                return (
+                  <button
+                    key={d.date}
+                    type="button"
+                    onClick={() => loadFreeSlotsForDate(d.date)}
+                    className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold border transition cursor-pointer ${
+                      active
+                        ? "bg-orange-500 text-zinc-950 border-orange-500"
+                        : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700"
+                    }`}
+                  >
+                    {d.isToday ? "Hoje" : `${d.weekdayShort} ${d.dayNumber}/${d.date.slice(5, 7)}`}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-zinc-400 shrink-0">Outra data:</label>
+              <input
+                type="date"
+                value={freeSlotsDate}
+                onChange={(e) => {
+                  if (e.target.value) loadFreeSlotsForDate(e.target.value);
+                }}
+                className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-white"
+              />
+            </div>
+
+            {/* Grade de horários livres */}
+            {loadingFreeSlots ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-xs text-zinc-400">
+                <Loader2 className="w-4 h-4 animate-spin text-orange-500" />
+                Verificando horários livres...
+              </div>
+            ) : freeSlotsClosed ? (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 text-center text-xs text-zinc-400">
+                Barbearia fechada nesta data.
+              </div>
+            ) : freeSlotsList.length === 0 ? (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 text-center text-xs text-amber-300">
+                Nenhum horário livre restante nesta data (agenda lotada).
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {freeSlotsList.map((time) => (
+                    <span
+                      key={time}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-xs font-bold text-emerald-300"
+                    >
+                      {time}
+                    </span>
+                  ))}
+                </div>
+
+                <pre className="text-[11px] text-zinc-300 whitespace-pre-wrap font-sans bg-zinc-900/80 rounded-xl p-3 border border-zinc-800 leading-relaxed">
+                  {freeSlotsMessage}
+                </pre>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={loadingFreeSlots || !freeSlotsMessage}
+                onClick={handleCopyFreeSlots}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 py-3 px-4 text-xs font-bold text-zinc-950 hover:bg-orange-400 disabled:opacity-50 transition cursor-pointer"
+              >
+                {copiedFreeSlots ? (
+                  <>
+                    <Check className="w-4 h-4 stroke-[3]" />
+                    Copiado!
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    Copiar horários
+                  </>
+                )}
+              </button>
+
+              <a
+                href={`https://api.whatsapp.com/send?text=${encodeURIComponent(freeSlotsMessage)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#25D366] py-3 px-4 text-xs font-bold text-zinc-950 hover:brightness-110 transition"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Enviar WhatsApp
+              </a>
+            </div>
           </div>
         </div>
       )}
