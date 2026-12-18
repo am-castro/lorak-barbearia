@@ -265,18 +265,24 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
   }, [paidInPeriod]);
 
-  // Ranking de Serviços Mais Contratados
+  // Ranking de Serviços Mais Contratados (considera múltiplos serviços por agendamento)
   const topServices = useMemo(() => {
     const map = new Map<
       string,
       { name: string; count: number; revenueCents: number }
     >();
     for (const a of confirmedInPeriod) {
-      const key = a.serviceName || "Atendimento";
-      const prev = map.get(key) ?? { name: key, count: 0, revenueCents: 0 };
-      prev.count += 1;
-      prev.revenueCents += a.priceCents || 0;
-      map.set(key, prev);
+      const names =
+        Array.isArray(a.serviceNames) && a.serviceNames.length > 0
+          ? a.serviceNames
+          : [a.serviceName || "Atendimento"];
+      const perItemRevenue = Math.round((a.priceCents || 0) / names.length);
+      for (const name of names) {
+        const prev = map.get(name) ?? { name, count: 0, revenueCents: 0 };
+        prev.count += 1;
+        prev.revenueCents += perItemRevenue;
+        map.set(name, prev);
+      }
     }
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
   }, [confirmedInPeriod]);

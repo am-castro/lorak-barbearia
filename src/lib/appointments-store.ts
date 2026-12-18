@@ -32,6 +32,8 @@ export interface AppointmentRecord {
   customerName: string;
   serviceId: string;
   serviceName: string;
+  serviceIds?: string[];
+  serviceNames?: string[];
   durationMinutes: number;
   priceCents: number;
   barberId: string;
@@ -57,6 +59,7 @@ export interface CreateAppointmentInput {
   phone: string;
   customerName: string;
   serviceId: string;
+  serviceIds?: string[];
   barberId: string;
   date: string;
   startTime: string;
@@ -501,14 +504,37 @@ export async function adminCreateAppointment(
   }
 
   const catalog = await getCatalog();
-  const service =
-    catalog.services.find((s) => s.id === input.serviceId) ??
-    catalog.services[0] ?? {
-      id: "geral",
-      name: "Atendimento",
-      durationMinutes: 30,
-      priceCents: 0,
-    };
+  const requestedIds =
+    Array.isArray(input.serviceIds) && input.serviceIds.length > 0
+      ? input.serviceIds
+      : input.serviceId
+        ? [input.serviceId]
+        : [];
+
+  const matchedServices = requestedIds
+    .map((id) => catalog.services.find((s) => s.id === id))
+    .filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+  const fallbackService = catalog.services[0] ?? {
+    id: "geral",
+    name: "Atendimento",
+    durationMinutes: 30,
+    priceCents: 0,
+  };
+
+  const chosenServices =
+    matchedServices.length > 0 ? matchedServices : [fallbackService];
+
+  const combinedServiceId = chosenServices.map((s) => s.id).join("+");
+  const combinedServiceName = chosenServices.map((s) => s.name).join(" + ");
+  const combinedPriceCents = chosenServices.reduce(
+    (sum, s) => sum + (s.priceCents || 0),
+    0
+  );
+  const combinedDefaultDuration = chosenServices.reduce(
+    (sum, s) => sum + (s.durationMinutes || 30),
+    0
+  );
 
   const activeBarbers = catalog.barbers.filter((b) => b.active);
   const barber =
@@ -519,7 +545,7 @@ export async function adminCreateAppointment(
     };
 
   const startMin = timeToMinutes(input.startTime);
-  let durationMinutes = service.durationMinutes;
+  let durationMinutes = combinedDefaultDuration;
 
   if (
     typeof input.endTime === "string" &&
@@ -544,10 +570,16 @@ export async function adminCreateAppointment(
     id: crypto.randomUUID(),
     phone,
     customerName: customerName.slice(0, 80),
-    serviceId: service.id,
-    serviceName: service.name,
+    serviceId: combinedServiceId,
+    serviceName: combinedServiceName,
+    ...(chosenServices.length > 1
+      ? {
+          serviceIds: chosenServices.map((s) => s.id),
+          serviceNames: chosenServices.map((s) => s.name),
+        }
+      : {}),
     durationMinutes,
-    priceCents: service.priceCents,
+    priceCents: combinedPriceCents,
     barberId: barber.id,
     barberName: barber.name,
     date: input.date,

@@ -92,7 +92,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [customerName, setCustomerName] = useState("");
   const [phoneInput, setPhoneInput] = useState("");
   const [saveNewCustomer, setSaveNewCustomer] = useState(true);
-  const [serviceId, setServiceId] = useState("");
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [barberId, setBarberId] = useState("");
   const [date, setDate] = useState("");
   const [startTime, setStartTime] = useState("");
@@ -156,7 +156,11 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
           : [];
         setServices(sList);
         setBarbers(bList);
-        if (sList.length > 0) setServiceId((prev) => prev || sList[0].id);
+        if (sList.length > 0) {
+          setSelectedServiceIds((prev) =>
+            prev.length > 0 ? prev : [sList[0].id]
+          );
+        }
         if (bList.length > 0) setBarberId((prev) => prev || bList[0].id);
       }
     } catch (err) {
@@ -209,12 +213,39 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     }
   }
 
-  function computeDefaultEndTime(startHHMM: string, svcId: string): string {
+  function computeDefaultEndTime(startHHMM: string, svcIds: string[]): string {
     if (!/^\d{2}:\d{2}$/.test(startHHMM)) return "";
-    const svc = services.find((s) => s.id === svcId);
-    const dur = svc?.durationMinutes ?? 30;
+    const chosen = services.filter((s) => svcIds.includes(s.id));
+    const dur =
+      chosen.length > 0
+        ? chosen.reduce((sum, s) => sum + (s.durationMinutes || 30), 0)
+        : 30;
     return minutesToTime(timeToMinutes(startHHMM) + dur);
   }
+
+  function toggleSelectedService(id: string) {
+    setSelectedServiceIds((prev) => {
+      const exists = prev.includes(id);
+      const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
+      // Só recalcula endTime se ainda não houver um horário customizado vazio
+      if (startTime && !endTime && next.length > 0) {
+        setEndTime(computeDefaultEndTime(startTime, next));
+      }
+      return next;
+    });
+  }
+
+  const selectedServicesSummary = useMemo(() => {
+    const chosen = services.filter((s) => selectedServiceIds.includes(s.id));
+    return {
+      count: chosen.length,
+      totalPriceCents: chosen.reduce((sum, s) => sum + (s.priceCents || 0), 0),
+      totalDurationMinutes: chosen.reduce(
+        (sum, s) => sum + (s.durationMinutes || 30),
+        0
+      ),
+    };
+  }, [services, selectedServiceIds]);
 
   function applyParsedMessage(text: string) {
     if (!text.trim()) {
@@ -235,7 +266,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     if (parsed.date) setDate(parsed.date);
     if (parsed.notes) setNotes(parsed.notes);
 
-    let matchedSvcId = serviceId;
+    let matchedIds = selectedServiceIds;
     if (parsed.serviceName && services.length > 0) {
       const target = normalizeMatch(parsed.serviceName);
       const found = services.find(
@@ -245,14 +276,14 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
           target.includes(normalizeMatch(s.name))
       );
       if (found) {
-        matchedSvcId = found.id;
-        setServiceId(found.id);
+        matchedIds = [found.id];
+        setSelectedServiceIds([found.id]);
       }
     }
 
     if (parsed.startTime) {
       setStartTime(parsed.startTime);
-      setEndTime(computeDefaultEndTime(parsed.startTime, matchedSvcId));
+      setEndTime(computeDefaultEndTime(parsed.startTime, matchedIds));
     }
 
     if (parsed.barberName && barbers.length > 0) {
@@ -303,7 +334,8 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     setEndTime("");
     setNotes("");
     setFormError("");
-    if (services.length > 0) setServiceId(services[0].id);
+    if (services.length > 0) setSelectedServiceIds([services[0].id]);
+    else setSelectedServiceIds([]);
     if (barbers.length > 0) setBarberId(barbers[0].id);
     setCreateOpen(true);
   }
@@ -320,7 +352,8 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         body: JSON.stringify({
           customerName: customerName.trim(),
           phone: phoneInput,
-          serviceId: serviceId || "geral",
+          serviceId: selectedServiceIds[0] || "geral",
+          serviceIds: selectedServiceIds,
           barberId: barberId || "geral",
           date,
           startTime,
@@ -995,7 +1028,9 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       value={startTime}
                       onChange={(e) => {
                         setStartTime(e.target.value);
-                        setEndTime(computeDefaultEndTime(e.target.value, serviceId));
+                        setEndTime(
+                          computeDefaultEndTime(e.target.value, selectedServiceIds)
+                        );
                       }}
                       className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-white focus:border-orange-500 focus:outline-none"
                     />
@@ -1059,8 +1094,15 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       <p className="text-[11px] text-orange-300">
                         Bloqueia de <strong>{startTime}</strong> até{" "}
                         <strong>{endTime}</strong> (
-                        {timeToMinutes(endTime) - timeToMinutes(startTime)} min) •
-                        mesmo valor do serviço
+                        {timeToMinutes(endTime) - timeToMinutes(startTime)} min)
+                        {selectedServicesSummary.count > 0 && (
+                          <>
+                            {" "}• Total:{" "}
+                            <strong>
+                              {formatPriceBRL(selectedServicesSummary.totalPriceCents)}
+                            </strong>
+                          </>
+                        )}
                       </p>
                     )}
                   </div>
@@ -1068,25 +1110,51 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
               </div>
 
               {services.length > 0 && (
-                <div className="space-y-1">
-                  <label className="text-xs text-zinc-300">Serviço</label>
-                  <select
-                    value={serviceId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      setServiceId(nextId);
-                      if (startTime) {
-                        setEndTime(computeDefaultEndTime(startTime, nextId));
-                      }
-                    }}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
-                  >
-                    {services.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.durationMinutes}m — {formatPriceBRL(s.priceCents)})
-                      </option>
-                    ))}
-                  </select>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs text-zinc-300">
+                      Serviços (selecione 1 ou mais)
+                    </label>
+                    {selectedServicesSummary.count > 0 && (
+                      <span className="text-xs font-bold text-orange-400">
+                        {selectedServicesSummary.count}{" "}
+                        {selectedServicesSummary.count === 1
+                          ? "serviço"
+                          : "serviços"}{" "}
+                        • {formatPriceBRL(selectedServicesSummary.totalPriceCents)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {services.map((s) => {
+                      const checked = selectedServiceIds.includes(s.id);
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => toggleSelectedService(s.id)}
+                          className={`text-left rounded-xl border p-2.5 transition cursor-pointer flex items-center justify-between gap-2 ${
+                            checked
+                              ? "border-orange-500 bg-orange-500/15"
+                              : "border-zinc-800 bg-zinc-900/70 hover:border-zinc-700"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-white truncate">
+                              {checked ? "✓ " : ""}
+                              {s.name}
+                            </p>
+                            <p className="text-[11px] text-zinc-400">
+                              {s.durationMinutes}m •{" "}
+                              <span className="text-orange-400 font-semibold">
+                                {formatPriceBRL(s.priceCents)}
+                              </span>
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

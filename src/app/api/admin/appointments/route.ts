@@ -36,6 +36,9 @@ export async function POST(request: NextRequest) {
       phone: String(body.phone ?? ""),
       customerName: String(body.customerName ?? ""),
       serviceId: String(body.serviceId ?? "geral"),
+      serviceIds: Array.isArray(body.serviceIds)
+        ? body.serviceIds.map((x: unknown) => String(x))
+        : undefined,
       barberId: String(body.barberId ?? "geral"),
       date: String(body.date ?? ""),
       startTime: String(body.startTime ?? ""),
