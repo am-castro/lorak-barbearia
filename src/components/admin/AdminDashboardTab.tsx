@@ -42,6 +42,12 @@ function formatShortDateBR(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
+function formatCompactDateBR(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y.slice(-2)}`;
+}
+
 function addDaysIso(isoDate: string, deltaDays: number): string {
   const dt = new Date(`${isoDate}T12:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() + deltaDays);
@@ -265,25 +271,38 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
   const uniqueClientsCount = loyalClients.length;
   const returningClientsCount = loyalClients.filter((c) => c.cuts >= 2).length;
 
-  // Movimento por dia da semana (agrupando os agendamentos por dia da semana)
+  // Movimento por dia da semana (agrupando os agendamentos por dia da semana + data de referência)
   const weekdayStats = useMemo(() => {
     const groups: AppointmentRecord[][] = [[], [], [], [], [], [], []];
     for (const a of confirmedInPeriod) {
       const dow = new Date(`${a.date}T12:00:00Z`).getUTCDay();
       groups[dow].push(a);
     }
+
+    // Mapeia cada dia da semana (0..6) para a data atual/próxima (hoje + próximos 6 dias)
+    // para que o usuário veja o dia atual e os dias da semana que vem (ex: sex - 18/12/26)
+    const refDateByDow: string[] = new Array(7).fill("");
+    for (let offset = 0; offset < 7; offset++) {
+      const iso = addDaysIso(todayIso, offset);
+      const dow = new Date(`${iso}T12:00:00Z`).getUTCDay();
+      refDateByDow[dow] = iso;
+    }
+
     const max = Math.max(1, ...groups.map((g) => g.length));
     return groups.map((items, idx) => ({
       dayOfWeek: idx,
       label: WEEKDAY_LABELS[idx],
       fullLabel: WEEKDAY_FULL_LABELS[idx],
+      refDateIso: refDateByDow[idx],
+      refDateCompact: formatCompactDateBR(refDateByDow[idx]),
+      isToday: refDateByDow[idx] === todayIso,
       count: items.length,
       pct: Math.round((items.length / max) * 100),
       appointments: items.sort((a, b) =>
         `${b.date}T${b.startTime}`.localeCompare(`${a.date}T${a.startTime}`)
       ),
     }));
-  }, [confirmedInPeriod]);
+  }, [confirmedInPeriod, todayIso]);
 
   const busiestDay = useMemo(() => {
     const nonZero = weekdayStats.filter((d) => d.count > 0);
@@ -646,7 +665,7 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
           </div>
         )}
 
-        <div className="grid grid-cols-7 gap-1.5 items-end h-32 pt-2">
+        <div className="grid grid-cols-7 gap-1 items-end h-36 pt-2">
           {weekdayStats.map((day, idx) => {
             const isSelected = selectedWeekday === day.dayOfWeek;
             return (
@@ -658,10 +677,12 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
                     curr === day.dayOfWeek ? null : day.dayOfWeek
                   )
                 }
-                className={`flex flex-col items-center gap-1.5 h-full justify-end rounded-xl p-1 transition cursor-pointer ${
+                className={`flex flex-col items-center gap-1 h-full justify-end rounded-xl px-0.5 py-1 transition cursor-pointer ${
                   isSelected
                     ? "bg-orange-500/15 ring-1 ring-orange-500/60"
-                    : "hover:bg-zinc-900/70"
+                    : day.isToday
+                      ? "bg-zinc-900/70 ring-1 ring-zinc-700/70"
+                      : "hover:bg-zinc-900/70"
                 }`}
               >
                 <span
@@ -673,7 +694,7 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
                 </span>
                 <div className="w-full flex-1 flex items-end justify-center">
                   <div
-                    className={`w-full max-w-[26px] rounded-t-lg animate-bar-y transition ${
+                    className={`w-full max-w-[24px] rounded-t-lg animate-bar-y transition ${
                       day.count > 0
                         ? isSelected
                           ? "bg-gradient-to-t from-orange-500 to-amber-300 shadow-md shadow-orange-500/30"
@@ -687,11 +708,20 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
                   />
                 </div>
                 <span
-                  className={`text-[10px] font-semibold ${
-                    isSelected ? "text-white" : "text-zinc-400"
+                  className={`text-[10px] font-bold leading-none ${
+                    isSelected || day.isToday ? "text-white" : "text-zinc-300"
                   }`}
                 >
                   {day.label}
+                </span>
+                <span
+                  className={`text-[8.5px] leading-none tracking-tight ${
+                    day.isToday
+                      ? "text-orange-400 font-bold"
+                      : "text-zinc-500"
+                  }`}
+                >
+                  {day.refDateCompact}
                 </span>
               </button>
             );
@@ -703,7 +733,7 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
           <div className="pt-3 border-t border-zinc-800/80 space-y-2.5 animate-fade-in-up">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-bold uppercase tracking-wider text-orange-300">
-                {selectedWeekdayData.fullLabel} — {selectedWeekdayData.count}{" "}
+                {selectedWeekdayData.label} - {selectedWeekdayData.refDateCompact} ({selectedWeekdayData.fullLabel}) • {selectedWeekdayData.count}{" "}
                 {selectedWeekdayData.count === 1 ? "agendamento" : "agendamentos"}
               </p>
               <button
