@@ -41,6 +41,8 @@ export interface AppointmentRecord {
   endTime: string; // "HH:MM"
   notes: string;
   status: AppointmentStatus;
+  paid?: boolean;
+  paidAt?: string;
   rejectionReason?: string;
   createdAt: string;
   cancelledAt?: string;
@@ -61,6 +63,7 @@ export interface AdminUpdateAppointmentInput {
   startTime?: string;
   durationMinutes?: number;
   status?: AppointmentStatus;
+  paid?: boolean;
   notes?: string;
   rejectionReason?: string;
 }
@@ -249,6 +252,7 @@ export async function createAppointment(
     endTime,
     notes: (input.notes ?? "").trim().slice(0, 240),
     status: "pending",
+    paid: false,
     createdAt: new Date().toISOString(),
   };
 
@@ -366,14 +370,22 @@ export async function adminUpdateAppointment(
     typeof updates.rejectionReason === "string"
       ? updates.rejectionReason.trim().slice(0, 300)
       : existing.rejectionReason;
+  const nextPaid =
+    typeof updates.paid === "boolean" ? updates.paid : Boolean(existing.paid);
+
+  const { paidAt: existingPaidAt, ...restExisting } = existing;
 
   const updated: AppointmentRecord = {
-    ...existing,
+    ...restExisting,
     date: nextDate,
     startTime: nextStartTime,
     endTime: nextEndTime,
     durationMinutes: nextDuration,
     status: nextStatus,
+    paid: nextPaid,
+    ...(nextPaid
+      ? { paidAt: existingPaidAt ?? new Date().toISOString() }
+      : {}),
     notes: nextNotes,
     ...(nextRejectionReason ? { rejectionReason: nextRejectionReason } : {}),
     ...(nextStatus === "cancelled" || nextStatus === "rejected"
@@ -452,6 +464,7 @@ export async function adminCreateAppointment(
     endTime,
     notes: (input.notes ?? "").trim().slice(0, 240),
     status: "confirmed",
+    paid: false,
     createdAt: new Date().toISOString(),
   };
 

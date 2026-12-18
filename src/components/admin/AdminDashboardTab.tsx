@@ -202,12 +202,25 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
     [periodAppointments]
   );
 
-  // KPIs
+  // KPIs financeiros: Valor Arrecadado (Pago) vs Valor Previsto (A Receber)
   const totalCuts = confirmedInPeriod.length;
-  const totalRevenueCents = useMemo(
-    () => confirmedInPeriod.reduce((sum, a) => sum + (a.priceCents || 0), 0),
+  const paidInPeriod = useMemo(
+    () => confirmedInPeriod.filter((a) => Boolean(a.paid)),
     [confirmedInPeriod]
   );
+  const unpaidInPeriod = useMemo(
+    () => confirmedInPeriod.filter((a) => !a.paid),
+    [confirmedInPeriod]
+  );
+  const collectedRevenueCents = useMemo(
+    () => paidInPeriod.reduce((sum, a) => sum + (a.priceCents || 0), 0),
+    [paidInPeriod]
+  );
+  const expectedRevenueCents = useMemo(
+    () => unpaidInPeriod.reduce((sum, a) => sum + (a.priceCents || 0), 0),
+    [unpaidInPeriod]
+  );
+  const totalRevenueCents = collectedRevenueCents + expectedRevenueCents;
   const avgTicketCents =
     totalCuts > 0 ? Math.round(totalRevenueCents / totalCuts) : 0;
 
@@ -449,11 +462,47 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
         )}
       </div>
 
-      {/* KPIs Principais */}
+      {/* KPIs Principais: Arrecadado (Pago) vs Previsto (A Receber) */}
       <div className="grid grid-cols-2 gap-3">
         <div
-          className="rounded-2xl border border-zinc-800 bg-gradient-to-br from-zinc-950 to-zinc-900/70 p-4 space-y-1.5 animate-fade-in-up"
+          className="rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-emerald-500/12 via-zinc-950 to-zinc-950 p-4 space-y-1.5 animate-fade-in-up"
           style={{ animationDelay: "40ms" }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+              Arrecadado (Pago)
+            </span>
+            <DollarSign className="w-4 h-4 text-emerald-400" />
+          </div>
+          <p className="font-display text-2xl sm:text-3xl font-bold text-emerald-400">
+            {formatPriceBRL(collectedRevenueCents)}
+          </p>
+          <p className="text-[11px] text-zinc-400">
+            {paidInPeriod.length} de {totalCuts} pago(s)
+          </p>
+        </div>
+
+        <div
+          className="rounded-2xl border border-orange-500/35 bg-gradient-to-br from-zinc-950 via-zinc-950 to-orange-950/30 p-4 space-y-1.5 animate-fade-in-up"
+          style={{ animationDelay: "90ms" }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-orange-300">
+              Previsto (A Receber)
+            </span>
+            <Clock className="w-4 h-4 text-orange-400" />
+          </div>
+          <p className="font-display text-2xl sm:text-3xl font-bold text-orange-400">
+            {formatPriceBRL(expectedRevenueCents)}
+          </p>
+          <p className="text-[11px] text-zinc-400">
+            Total geral: {formatPriceBRL(totalRevenueCents)}
+          </p>
+        </div>
+
+        <div
+          className="rounded-2xl border border-zinc-800 bg-gradient-to-br from-zinc-950 to-zinc-900/70 p-4 space-y-1.5 animate-fade-in-up"
+          style={{ animationDelay: "140ms" }}
         >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -465,33 +514,16 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
             {totalCuts}
           </p>
           <p className="text-[11px] text-zinc-500">
-            {cancelledInPeriod.length > 0
-              ? `${cancelledInPeriod.length} cancelado(s)`
-              : "100% confirmados"}
-          </p>
-        </div>
-
-        <div
-          className="rounded-2xl border border-orange-500/30 bg-gradient-to-br from-zinc-950 via-zinc-950 to-orange-950/30 p-4 space-y-1.5 animate-fade-in-up"
-          style={{ animationDelay: "90ms" }}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-orange-300">
-              Faturamento
-            </span>
-            <DollarSign className="w-4 h-4 text-orange-400" />
-          </div>
-          <p className="font-display text-2xl sm:text-3xl font-bold text-orange-400">
-            {formatPriceBRL(totalRevenueCents)}
-          </p>
-          <p className="text-[11px] text-zinc-400">
             Ticket médio: {formatPriceBRL(avgTicketCents)}
+            {cancelledInPeriod.length > 0
+              ? ` • ${cancelledInPeriod.length} canc.`
+              : ""}
           </p>
         </div>
 
         <div
           className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-1.5 animate-fade-in-up"
-          style={{ animationDelay: "140ms" }}
+          style={{ animationDelay: "190ms" }}
         >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
@@ -503,25 +535,7 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
             {uniqueClientsCount}
           </p>
           <p className="text-[11px] text-emerald-400">
-            {returningClientsCount} recorrente(s) no período
-          </p>
-        </div>
-
-        <div
-          className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-1.5 animate-fade-in-up"
-          style={{ animationDelay: "190ms" }}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Base Cadastrada
-            </span>
-            <Sparkles className="w-4 h-4 text-amber-400" />
-          </div>
-          <p className="font-display text-3xl font-bold text-white">
-            {customers.length}
-          </p>
-          <p className="text-[11px] text-zinc-400">
-            clientes salvos com nome
+            {returningClientsCount} recorrente(s) • {customers.length} salvos
           </p>
         </div>
       </div>
@@ -767,9 +781,20 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
                           {appt.serviceName} • {formatShortDateBR(appt.date)}
                         </p>
                       </div>
-                      <span className="px-2.5 py-1 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-300 font-bold shrink-0">
-                        {appt.startTime} – {appt.endTime}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                            appt.paid
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : "bg-amber-500/15 text-amber-300"
+                          }`}
+                        >
+                          {appt.paid ? "Pago" : "A pagar"}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-300 font-bold">
+                          {appt.startTime} – {appt.endTime}
+                        </span>
+                      </div>
                     </div>
                   );
                 })}

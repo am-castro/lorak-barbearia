@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ClipboardPaste,
   Clock,
+  DollarSign,
   GitMerge,
   Loader2,
   MessageCircle,
@@ -338,6 +339,25 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     }
   }
 
+  async function handleTogglePaid(appt: AppointmentRecord) {
+    const nextPaid = !Boolean(appt.paid);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/appointments/${appt.id}`, {
+        method: "PATCH",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ paid: nextPaid }),
+      });
+      if (res.ok) {
+        setAppointments((prev) =>
+          prev.map((a) => (a.id === appt.id ? { ...a, paid: nextPaid } : a))
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   async function handleDelete(appt: AppointmentRecord) {
     if (!confirm(`Excluir o agendamento de ${appt.customerName}?`)) return;
     try {
@@ -568,15 +588,29 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span
-                      className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                        isConfirmed
-                          ? "bg-emerald-500/15 text-emerald-400"
-                          : "bg-red-500/15 text-red-300"
-                      }`}
-                    >
-                      {isConfirmed ? "Confirmado (Bloqueado no site)" : "Cancelado"}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          isConfirmed
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : "bg-red-500/15 text-red-300"
+                        }`}
+                      >
+                        {isConfirmed ? "Confirmado" : "Cancelado"}
+                      </span>
+                      {isConfirmed && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            appt.paid
+                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35"
+                              : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                          }`}
+                        >
+                          <DollarSign className="w-3 h-3" />
+                          {appt.paid ? "Pago" : "A pagar"}
+                        </span>
+                      )}
+                    </div>
                     <h3 className="text-base font-bold text-white mt-1">
                       {appt.customerName}
                     </h3>
@@ -645,6 +679,20 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                 })()}
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {isConfirmed && (
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePaid(appt)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                        appt.paid
+                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                          : "border-emerald-500/50 bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
+                      }`}
+                    >
+                      <DollarSign className="w-3.5 h-3.5" />
+                      {appt.paid ? "Pago ✓" : "Marcar Pago"}
+                    </button>
+                  )}
                   <a
                     href={waUrl}
                     target="_blank"

@@ -22,6 +22,7 @@ export async function PATCH(
           ? Number(body.durationMinutes)
           : undefined,
       status: validStatuses.includes(body.status) ? body.status : undefined,
+      paid: typeof body.paid === "boolean" ? body.paid : undefined,
       notes: typeof body.notes === "string" ? body.notes : undefined,
       rejectionReason:
         typeof body.rejectionReason === "string"
