@@ -6,6 +6,7 @@ import {
   BarChart3,
   CalendarRange,
   Clock,
+  CreditCard,
   Crown,
   DollarSign,
   Gift,
@@ -233,6 +234,36 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
   const totalRevenueCents = collectedRevenueCents + expectedRevenueCents;
   const avgTicketCents =
     totalCuts > 0 ? Math.round(totalRevenueCents / totalCuts) : 0;
+
+  // Métodos de pagamento mais usados no período (entre os pagos)
+  const paymentMethodStats = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; count: number; grossCents: number; feeCents: number; netCents: number }
+    >();
+    for (const a of paidInPeriod) {
+      const name = a.paymentMethodName?.trim() || "Não informado (0%)";
+      const gross = a.priceCents || 0;
+      const fee =
+        typeof a.feeCents === "number"
+          ? a.feeCents
+          : Math.round(gross * ((a.feePercent ?? 0) / 100));
+      const net = Math.max(0, gross - fee);
+      const prev = map.get(name) ?? {
+        name,
+        count: 0,
+        grossCents: 0,
+        feeCents: 0,
+        netCents: 0,
+      };
+      prev.count += 1;
+      prev.grossCents += gross;
+      prev.feeCents += fee;
+      prev.netCents += net;
+      map.set(name, prev);
+    }
+    return Array.from(map.values()).sort((a, b) => b.count - a.count);
+  }, [paidInPeriod]);
 
   // Ranking de Serviços Mais Contratados
   const topServices = useMemo(() => {
@@ -662,6 +693,61 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
           </div>
         )}
       </section>
+
+      {/* Métodos de Pagamento Mais Usados no Período (exibido quando há pagamentos no período) */}
+      {paymentMethodStats.length > 0 && (
+        <section
+          className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-3.5 animate-fade-in-up"
+          style={{ animationDelay: "285ms" }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-emerald-400" />
+              <h3 className="font-display text-lg uppercase tracking-wide text-white">
+                Formas de Pagamento
+              </h3>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-300">
+              Mais usado: {paymentMethodStats[0].name}
+            </span>
+          </div>
+
+          <div className="space-y-3">
+            {paymentMethodStats.map((pm, idx) => {
+              const maxPm = paymentMethodStats[0].count || 1;
+              const widthPct = Math.max(10, Math.round((pm.count / maxPm) * 100));
+              const sharePct = Math.round((pm.count / paidInPeriod.length) * 100);
+              return (
+                <div key={pm.name} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-semibold text-white truncate">
+                      {pm.name}
+                    </span>
+                    <span className="text-zinc-300 shrink-0">
+                      <strong className="text-emerald-400">{pm.count}x</strong> ({sharePct}%) •{" "}
+                      {formatPriceBRL(pm.netCents)}
+                      {pm.feeCents > 0 && (
+                        <span className="text-rose-400">
+                          {" "}(-{formatPriceBRL(pm.feeCents)})
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 animate-bar-x"
+                      style={{
+                        width: `${widthPct}%`,
+                        animationDelay: `${idx * 70}ms`,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Movimento por Dia da Semana (clicável para inspecionar os horários usados) */}
       <section

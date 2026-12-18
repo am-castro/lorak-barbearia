@@ -371,14 +371,13 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     }
   }
 
-  async function handleTogglePaid(appt: AppointmentRecord) {
-    if (!appt.paid) {
-      // Abre sheet rápido permitindo escolher método de pagamento OU apenas marcar pago (0% taxa)
-      setPayModalTarget(appt);
-      return;
-    }
+  function handleTogglePaid(appt: AppointmentRecord) {
+    // Abre modal para marcar pago, trocar forma de pagamento ou desmarcar pago
+    setPayModalTarget(appt);
+  }
 
-    // Se já está pago, desmarca pago
+  async function handleUnmarkPaid(appt: AppointmentRecord) {
+    setSavingPayment(true);
     try {
       const headers = await getAuthHeaders();
       const res = await fetch(`/api/admin/appointments/${appt.id}`, {
@@ -391,9 +390,10 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         setAppointments((prev) =>
           prev.map((a) => (a.id === appt.id ? data.appointment : a))
         );
+        setPayModalTarget(null);
       }
-    } catch {
-      // ignore
+    } finally {
+      setSavingPayment(false);
     }
   }
 
@@ -766,7 +766,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       }`}
                     >
                       <DollarSign className="w-3.5 h-3.5" />
-                      {appt.paid ? "Pago ✓" : "Marcar Pago"}
+                      {appt.paid ? "Editar Pgto ✓" : "Marcar Pago"}
                     </button>
                   )}
                   <a
@@ -1136,20 +1136,28 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         </div>
       )}
 
-      {/* MODAL CONFIRMAR PAGAMENTO (OPÇÃO 0% OU MÉTODO CADASTRADO) */}
+      {/* MODAL CONFIRMAR / MODIFICAR PAGAMENTO */}
       {payModalTarget && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4">
           <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-lg uppercase text-white">
-                  Confirmar Pagamento
+                  {payModalTarget.paid
+                    ? "Modificar Pagamento"
+                    : "Confirmar Pagamento"}
                 </h3>
                 <p className="text-xs text-zinc-400">
                   {payModalTarget.customerName} •{" "}
                   <strong className="text-orange-400">
                     {formatPriceBRL(payModalTarget.priceCents)}
                   </strong>
+                  {payModalTarget.paid && (
+                    <span className="text-emerald-400">
+                      {" "}• Atual:{" "}
+                      {payModalTarget.paymentMethodName || "Sem forma (0%)"}
+                    </span>
+                  )}
                 </p>
               </div>
               <button
@@ -1170,13 +1178,17 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
             >
               {savingPayment
                 ? "Salvando..."
-                : "Apenas Marcar como Pago (0% taxa)"}
+                : payModalTarget.paid
+                  ? "Pago sem forma / 0% taxa"
+                  : "Apenas Marcar como Pago (0% taxa)"}
             </button>
 
             {paymentMethods.length > 0 && (
               <div className="space-y-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                  Ou escolha a forma de pagamento (opcional)
+                  {payModalTarget.paid
+                    ? "Alterar forma de pagamento"
+                    : "Ou escolha a forma de pagamento (opcional)"}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {paymentMethods.map((pm) => {
@@ -1187,16 +1199,24 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       0,
                       (payModalTarget.priceCents || 0) - feeCents
                     );
+                    const isCurrent =
+                      payModalTarget.paid &&
+                      (payModalTarget.paymentMethodId === pm.id ||
+                        payModalTarget.paymentMethodName === pm.name);
                     return (
                       <button
                         key={pm.id}
                         type="button"
                         disabled={savingPayment}
                         onClick={() => confirmMarkAsPaid(payModalTarget, pm)}
-                        className="text-left rounded-xl border border-zinc-800 bg-zinc-900/80 p-3 hover:border-orange-500/60 transition cursor-pointer space-y-0.5"
+                        className={`text-left rounded-xl border p-3 transition cursor-pointer space-y-0.5 ${
+                          isCurrent
+                            ? "border-emerald-500 bg-emerald-500/15"
+                            : "border-zinc-800 bg-zinc-900/80 hover:border-orange-500/60"
+                        }`}
                       >
                         <p className="text-xs font-bold text-white truncate">
-                          {pm.name}
+                          {pm.name} {isCurrent && "✓"}
                         </p>
                         <p className="text-[11px] text-orange-400 font-semibold">
                           Taxa: {pm.feePercent.toString().replace(".", ",")}%
@@ -1211,6 +1231,17 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                   })}
                 </div>
               </div>
+            )}
+
+            {payModalTarget.paid && (
+              <button
+                type="button"
+                disabled={savingPayment}
+                onClick={() => handleUnmarkPaid(payModalTarget)}
+                className="w-full rounded-xl border border-red-500/40 bg-red-500/10 py-2.5 px-4 text-xs font-bold text-red-300 hover:bg-red-500/20 disabled:opacity-50 transition cursor-pointer"
+              >
+                Desmarcar como Pago (voltar para A pagar)
+              </button>
             )}
           </div>
         </div>
