@@ -77,6 +77,9 @@ export const metadata: Metadata = {
       "max-video-preview": -1,
     },
   },
+  verification: {
+    google: "NGO8Cjb9-ToG-D8x1lbZ62apwltrFxUvLhIq8btBRMo",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
