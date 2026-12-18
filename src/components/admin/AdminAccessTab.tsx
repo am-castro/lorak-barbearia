@@ -376,7 +376,7 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
               </h3>
             </div>
             <p className="text-xs text-zinc-400">
-              Salve uma cópia completa (agendamentos, clientes, serviços, barbeiros, horários e fotos) no seu aparelho ou restaure a qualquer momento.
+              Salve uma cópia completa — incluindo agendamentos (com flag Pago), clientes, serviços, barbeiros, horários, WhatsApp, mensagens automáticas, e-mails liberados e fotos — no seu aparelho ou restaure a qualquer momento.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

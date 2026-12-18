@@ -240,7 +240,7 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
   }, [confirmedInPeriod]);
 
-  // Ranking de Clientes Mais Fiéis no período
+  // Ranking de Clientes Mais Fiéis no período (APENAS cortes PAGOS)
   const loyalClients = useMemo(() => {
     const map = new Map<
       string,
@@ -254,7 +254,7 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
       }
     >();
 
-    for (const a of confirmedInPeriod) {
+    for (const a of paidInPeriod) {
       const registered = customersMap.get(a.phone);
       const displayName = registered?.name || a.customerName || "Cliente";
       const prev = map.get(a.phone) ?? {
@@ -279,9 +279,12 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
       if (b.cuts !== a.cuts) return b.cuts - a.cuts;
       return b.totalSpentCents - a.totalSpentCents;
     });
-  }, [confirmedInPeriod, customersMap]);
+  }, [paidInPeriod, customersMap]);
 
-  const uniqueClientsCount = loyalClients.length;
+  const uniqueClientsCount = useMemo(
+    () => new Set(confirmedInPeriod.map((a) => a.phone)).size,
+    [confirmedInPeriod]
+  );
   const returningClientsCount = loyalClients.filter((c) => c.cuts >= 2).length;
 
   // Movimento por dia da semana (agrupando os agendamentos por dia da semana + data de referência)
@@ -816,14 +819,14 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
               Ranking de Clientes Fiéis
             </h3>
           </div>
-          <span className="text-[11px] text-zinc-500">
-            Top {Math.min(15, loyalClients.length)}
+          <span className="text-[11px] text-emerald-400 font-semibold">
+            Apenas cortes pagos
           </span>
         </div>
 
         {loyalClients.length === 0 ? (
           <p className="text-xs text-zinc-500 text-center py-6">
-            Nenhum cliente atendido neste período.
+            Nenhum corte pago registrado neste período ainda. Marque como &quot;Pago&quot; na aba Agenda para pontuar no ranking.
           </p>
         ) : (
           <div className="space-y-2.5">

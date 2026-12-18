@@ -28,13 +28,14 @@ export interface BarbershopScheduleSettings {
 const SETTINGS_COLLECTION = "settings";
 const SCHEDULE_DOC_ID = "schedule";
 const LOCAL_SETTINGS_PATH = path.join(process.cwd(), ".local-settings.json");
+export const DEFAULT_BARBERSHOP_WHATSAPP = "85997464664";
 
 export function getDefaultScheduleSettings(): BarbershopScheduleSettings {
   return {
     openingHours: OPENING_HOURS.map((d) => ({ ...d })),
     slotIntervalMinutes: BARBERSHOP_INFO.slotIntervalMinutes,
     blockedDates: [],
-    whatsappPhone: "",
+    whatsappPhone: DEFAULT_BARBERSHOP_WHATSAPP,
     inactiveAlertMonths: 2,
     messageTemplates: { ...DEFAULT_MESSAGE_TEMPLATES },
   };
@@ -81,8 +82,9 @@ function sanitizeSettings(raw: Partial<BarbershopScheduleSettings>): BarbershopS
     : [];
 
   const rawWa = typeof raw.whatsappPhone === "string" ? raw.whatsappPhone.replace(/\D/g, "") : "";
-  const whatsappPhone =
+  const cleanedWa =
     rawWa.startsWith("55") && rawWa.length >= 12 ? rawWa.slice(2, 13) : rawWa.slice(0, 11);
+  const whatsappPhone = cleanedWa.length >= 10 ? cleanedWa : DEFAULT_BARBERSHOP_WHATSAPP;
 
   const inactiveRaw = Number(raw.inactiveAlertMonths);
   const inactiveAlertMonths =
@@ -157,9 +159,16 @@ export async function saveScheduleSettings(
   input: Partial<BarbershopScheduleSettings>
 ): Promise<BarbershopScheduleSettings> {
   const current = await getScheduleSettings();
+  // Strip undefined properties so partial updates never wipe existing settings (like whatsappPhone or messageTemplates)
+  const definedUpdates: Partial<BarbershopScheduleSettings> = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (v !== undefined) {
+      (definedUpdates as Record<string, unknown>)[k] = v;
+    }
+  }
   const sanitized = sanitizeSettings({
     ...current,
-    ...input,
+    ...definedUpdates,
     updatedAt: new Date().toISOString(),
   });
 
