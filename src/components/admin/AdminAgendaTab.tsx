@@ -85,6 +85,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [barberId, setBarberId] = useState("");
   const [date, setDate] = useState("");
   const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
@@ -194,6 +195,13 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     }
   }
 
+  function computeDefaultEndTime(startHHMM: string, svcId: string): string {
+    if (!/^\d{2}:\d{2}$/.test(startHHMM)) return "";
+    const svc = services.find((s) => s.id === svcId);
+    const dur = svc?.durationMinutes ?? 30;
+    return minutesToTime(timeToMinutes(startHHMM) + dur);
+  }
+
   function applyParsedMessage(text: string) {
     if (!text.trim()) {
       setParseFeedback(null);
@@ -211,9 +219,9 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     }
     if (parsed.customerName) setCustomerName(parsed.customerName);
     if (parsed.date) setDate(parsed.date);
-    if (parsed.startTime) setStartTime(parsed.startTime);
     if (parsed.notes) setNotes(parsed.notes);
 
+    let matchedSvcId = serviceId;
     if (parsed.serviceName && services.length > 0) {
       const target = normalizeMatch(parsed.serviceName);
       const found = services.find(
@@ -222,7 +230,15 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
           normalizeMatch(s.name).includes(target) ||
           target.includes(normalizeMatch(s.name))
       );
-      if (found) setServiceId(found.id);
+      if (found) {
+        matchedSvcId = found.id;
+        setServiceId(found.id);
+      }
+    }
+
+    if (parsed.startTime) {
+      setStartTime(parsed.startTime);
+      setEndTime(computeDefaultEndTime(parsed.startTime, matchedSvcId));
     }
 
     if (parsed.barberName && barbers.length > 0) {
@@ -270,6 +286,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     setPhoneInput("");
     setDate(getFortalezaNow().dateStr);
     setStartTime("");
+    setEndTime("");
     setNotes("");
     setFormError("");
     if (services.length > 0) setServiceId(services[0].id);
@@ -293,6 +310,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
           barberId: barberId || "geral",
           date,
           startTime,
+          endTime: endTime || undefined,
           notes: notes.trim(),
         }),
       });
@@ -899,27 +917,96 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                 )
               )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs text-zinc-300">Data *</label>
-                  <input
-                    type="date"
-                    required
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-xs text-zinc-300">Data *</label>
+                    <input
+                      type="date"
+                      required
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-white focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs text-zinc-300">Início *</label>
+                    <input
+                      type="time"
+                      required
+                      value={startTime}
+                      onChange={(e) => {
+                        setStartTime(e.target.value);
+                        setEndTime(computeDefaultEndTime(e.target.value, serviceId));
+                      }}
+                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-white focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs text-zinc-300">Término *</label>
+                    <input
+                      type="time"
+                      required
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-white focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs text-zinc-300">Horário *</label>
-                  <input
-                    type="time"
-                    required
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
-                  />
-                </div>
+
+                {startTime && (
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-zinc-400">Tempo:</span>
+                      {[
+                        { label: "30m", min: 30 },
+                        { label: "45m", min: 45 },
+                        { label: "1h", min: 60 },
+                        { label: "1h30", min: 90 },
+                        { label: "2h", min: 120 },
+                      ].map((opt) => {
+                        const targetEnd = minutesToTime(
+                          timeToMinutes(startTime) + opt.min
+                        );
+                        const active = endTime === targetEnd;
+                        return (
+                          <button
+                            key={opt.min}
+                            type="button"
+                            onClick={() => setEndTime(targetEnd)}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                              active
+                                ? "bg-orange-500 text-zinc-950 border-orange-500"
+                                : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-orange-500/50"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const base = endTime
+                            ? timeToMinutes(endTime)
+                            : timeToMinutes(startTime) + 30;
+                          setEndTime(minutesToTime(base + 30));
+                        }}
+                        className="px-2 py-1 rounded-lg text-[11px] font-bold border border-orange-500/40 bg-orange-500/15 text-orange-300 cursor-pointer"
+                      >
+                        +30m
+                      </button>
+                    </div>
+                    {endTime && timeToMinutes(endTime) > timeToMinutes(startTime) && (
+                      <p className="text-[11px] text-orange-300">
+                        Bloqueia de <strong>{startTime}</strong> até{" "}
+                        <strong>{endTime}</strong> (
+                        {timeToMinutes(endTime) - timeToMinutes(startTime)} min) •
+                        mesmo valor do serviço
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {services.length > 0 && (
@@ -927,7 +1014,13 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                   <label className="text-xs text-zinc-300">Serviço</label>
                   <select
                     value={serviceId}
-                    onChange={(e) => setServiceId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setServiceId(nextId);
+                      if (startTime) {
+                        setEndTime(computeDefaultEndTime(startTime, nextId));
+                      }
+                    }}
                     className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-orange-500 focus:outline-none"
                   >
                     {services.map((s) => (

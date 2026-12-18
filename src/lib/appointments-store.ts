@@ -55,6 +55,8 @@ export interface CreateAppointmentInput {
   barberId: string;
   date: string;
   startTime: string;
+  endTime?: string;
+  durationMinutes?: number;
   notes?: string;
 }
 
@@ -235,7 +237,26 @@ export async function createAppointment(
       : { id: "geral", name: BARBERSHOP_INFO.name });
 
   const startMin = timeToMinutes(input.startTime);
-  const endTime = minutesToTime(startMin + service.durationMinutes);
+  let durationMinutes = service.durationMinutes;
+
+  if (
+    typeof input.endTime === "string" &&
+    /^\d{2}:\d{2}$/.test(input.endTime)
+  ) {
+    const diff = timeToMinutes(input.endTime) - startMin;
+    if (diff >= 10 && diff <= 480) {
+      durationMinutes = diff;
+    }
+  } else if (
+    typeof input.durationMinutes === "number" &&
+    Number.isFinite(input.durationMinutes) &&
+    input.durationMinutes >= 10 &&
+    input.durationMinutes <= 480
+  ) {
+    durationMinutes = Math.round(input.durationMinutes);
+  }
+
+  const endTime = minutesToTime(startMin + durationMinutes);
 
   const record: AppointmentRecord = {
     id: crypto.randomUUID(),
@@ -243,7 +264,7 @@ export async function createAppointment(
     customerName: customerName.slice(0, 80),
     serviceId: service.id,
     serviceName: service.name,
-    durationMinutes: service.durationMinutes,
+    durationMinutes,
     priceCents: service.priceCents,
     barberId: assignedBarber.id,
     barberName: assignedBarber.name,
@@ -447,7 +468,26 @@ export async function adminCreateAppointment(
     };
 
   const startMin = timeToMinutes(input.startTime);
-  const endTime = minutesToTime(startMin + service.durationMinutes);
+  let durationMinutes = service.durationMinutes;
+
+  if (
+    typeof input.endTime === "string" &&
+    /^\d{2}:\d{2}$/.test(input.endTime)
+  ) {
+    const diff = timeToMinutes(input.endTime) - startMin;
+    if (diff >= 10 && diff <= 480) {
+      durationMinutes = diff;
+    }
+  } else if (
+    typeof input.durationMinutes === "number" &&
+    Number.isFinite(input.durationMinutes) &&
+    input.durationMinutes >= 10 &&
+    input.durationMinutes <= 480
+  ) {
+    durationMinutes = Math.round(input.durationMinutes);
+  }
+
+  const endTime = minutesToTime(startMin + durationMinutes);
 
   const record: AppointmentRecord = {
     id: crypto.randomUUID(),
@@ -455,7 +495,7 @@ export async function adminCreateAppointment(
     customerName: customerName.slice(0, 80),
     serviceId: service.id,
     serviceName: service.name,
-    durationMinutes: service.durationMinutes,
+    durationMinutes,
     priceCents: service.priceCents,
     barberId: barber.id,
     barberName: barber.name,

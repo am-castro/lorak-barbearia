@@ -39,6 +39,11 @@ export async function POST(request: NextRequest) {
       barberId: String(body.barberId ?? "geral"),
       date: String(body.date ?? ""),
       startTime: String(body.startTime ?? ""),
+      endTime: body.endTime ? String(body.endTime) : undefined,
+      durationMinutes:
+        body.durationMinutes !== undefined
+          ? Number(body.durationMinutes)
+          : undefined,
       notes: body.notes ? String(body.notes) : "",
     });
     return NextResponse.json({ appointment }, { status: 201 });
