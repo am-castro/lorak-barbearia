@@ -28,6 +28,10 @@ export async function PUT(request: NextRequest) {
       blockedDates: body.blockedDates,
       whatsappPhone:
         typeof body.whatsappPhone === "string" ? body.whatsappPhone : undefined,
+      inactiveAlertMonths:
+        body.inactiveAlertMonths !== undefined
+          ? Number(body.inactiveAlertMonths)
+          : undefined,
     });
     return NextResponse.json({ settings });
   } catch (error) {

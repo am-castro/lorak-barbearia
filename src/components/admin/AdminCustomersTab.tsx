@@ -1,0 +1,604 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  MessageCircle,
+  Pencil,
+  RefreshCw,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
+import { formatPriceBRL } from "@/config/barbershop";
+import type { AppointmentRecord } from "@/lib/appointments-store";
+import type { CustomerRecord } from "@/lib/customers-store";
+import { formatPhoneDisplay, formatPhoneInput } from "@/lib/phone";
+import { getFortalezaNow } from "@/lib/schedule";
+
+interface AdminCustomersTabProps {
+  getAuthHeaders: () => Promise<Record<string, string>>;
+}
+
+interface UnifiedClient {
+  phone: string;
+  name: string;
+  notes: string;
+  isRegistered: boolean;
+  totalCuts: number;
+  totalSpentCents: number;
+  lastVisitDate: string | null; // "YYYY-MM-DD"
+  daysSinceLastVisit: number | null;
+  history: AppointmentRecord[];
+}
+
+function formatDateBRShort(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
+
+function diffDays(fromIso: string, toIso: string): number {
+  const a = new Date(`${fromIso}T12:00:00Z`).getTime();
+  const b = new Date(`${toIso}T12:00:00Z`).getTime();
+  return Math.max(0, Math.round((b - a) / (1000 * 60 * 60 * 24)));
+}
+
+export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
+  const [inactiveMonths, setInactiveMonths] = useState<number>(2);
+  const [loading, setLoading] = useState(true);
+  const [savingMonths, setSavingMonths] = useState(false);
+
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"all" | "inactive" | "loyal" | "unregistered">("all");
+  const [expandedPhone, setExpandedPhone] = useState<string | null>(null);
+
+  const [modal, setModal] = useState<{
+    phone: string;
+    name: string;
+    notes: string;
+    isEdit: boolean;
+  } | null>(null);
+  const [savingModal, setSavingModal] = useState(false);
+
+  const todayIso = useMemo(() => getFortalezaNow().dateStr, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const [custRes, apptRes, setRes] = await Promise.all([
+        fetch("/api/admin/customers", { headers, cache: "no-store" }),
+        fetch("/api/admin/appointments", { headers, cache: "no-store" }),
+        fetch("/api/settings", { cache: "no-store" }),
+      ]);
+      if (custRes.ok) {
+        const c = await custRes.json();
+        setCustomers(Array.isArray(c.customers) ? c.customers : []);
+      }
+      if (apptRes.ok) {
+        const a = await apptRes.json();
+        setAppointments(Array.isArray(a.appointments) ? a.appointments : []);
+      }
+      if (setRes.ok) {
+        const s = await setRes.json();
+        if (typeof s?.settings?.inactiveAlertMonths === "number") {
+          setInactiveMonths(s.settings.inactiveAlertMonths);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [getAuthHeaders]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function handleChangeInactiveMonths(months: number) {
+    setInactiveMonths(months);
+    setSavingMonths(true);
+    try {
+      const headers = await getAuthHeaders();
+      await fetch("/api/settings", {
+        method: "PUT",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ inactiveAlertMonths: months }),
+      });
+    } finally {
+      setSavingMonths(false);
+    }
+  }
+
+  // Unifica clientes cadastrados + clientes que têm agendamentos
+  const unifiedClients = useMemo<UnifiedClient[]>(() => {
+    const map = new Map<string, UnifiedClient>();
+
+    for (const c of customers) {
+      map.set(c.phone, {
+        phone: c.phone,
+        name: c.name,
+        notes: c.notes,
+        isRegistered: true,
+        totalCuts: 0,
+        totalSpentCents: 0,
+        lastVisitDate: null,
+        daysSinceLastVisit: null,
+        history: [],
+      });
+    }
+
+    for (const a of appointments) {
+      if (a.status !== "confirmed") continue;
+      const existing = map.get(a.phone) ?? {
+        phone: a.phone,
+        name: a.customerName || "Cliente",
+        notes: "",
+        isRegistered: false,
+        totalCuts: 0,
+        totalSpentCents: 0,
+        lastVisitDate: null,
+        daysSinceLastVisit: null,
+        history: [],
+      };
+      existing.totalCuts += 1;
+      existing.totalSpentCents += a.priceCents || 0;
+      existing.history.push(a);
+      if (!existing.lastVisitDate || a.date > existing.lastVisitDate) {
+        existing.lastVisitDate = a.date;
+      }
+      map.set(a.phone, existing);
+    }
+
+    const list = Array.from(map.values()).map((c) => {
+      c.history.sort((a, b) =>
+        `${b.date}T${b.startTime}`.localeCompare(`${a.date}T${a.startTime}`)
+      );
+      if (c.lastVisitDate && c.lastVisitDate <= todayIso) {
+        c.daysSinceLastVisit = diffDays(c.lastVisitDate, todayIso);
+      } else if (c.lastVisitDate) {
+        c.daysSinceLastVisit = 0;
+      }
+      return c;
+    });
+
+    return list.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  }, [customers, appointments, todayIso]);
+
+  const thresholdDays = inactiveMonths * 30;
+
+  const inactiveClients = useMemo(
+    () =>
+      unifiedClients
+        .filter(
+          (c) =>
+            c.daysSinceLastVisit !== null &&
+            c.daysSinceLastVisit >= thresholdDays
+        )
+        .sort(
+          (a, b) =>
+            (b.daysSinceLastVisit ?? 0) - (a.daysSinceLastVisit ?? 0)
+        ),
+    [unifiedClients, thresholdDays]
+  );
+
+  const filtered = useMemo(() => {
+    let base = unifiedClients;
+    if (filter === "inactive") {
+      base = inactiveClients;
+    } else if (filter === "loyal") {
+      base = [...unifiedClients]
+        .filter((c) => c.totalCuts > 0)
+        .sort((a, b) => b.totalCuts - a.totalCuts);
+    } else if (filter === "unregistered") {
+      base = unifiedClients.filter((c) => !c.isRegistered);
+    }
+
+    const q = search.trim().toLowerCase();
+    if (!q) return base;
+    const qDigits = q.replace(/\D/g, "");
+    return base.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (qDigits.length > 0 && c.phone.includes(qDigits))
+    );
+  }, [unifiedClients, inactiveClients, filter, search]);
+
+  async function handleSaveModal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!modal) return;
+    setSavingModal(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/admin/customers", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: modal.phone,
+          name: modal.name,
+          notes: modal.notes,
+        }),
+      });
+      if (res.ok) {
+        setModal(null);
+        await load();
+      }
+    } finally {
+      setSavingModal(false);
+    }
+  }
+
+  async function handleDeleteCustomer(phone: string, name: string) {
+    if (!confirm(`Remover "${name}" da base de clientes cadastrados?`)) return;
+    const headers = await getAuthHeaders();
+    const res = await fetch(
+      `/api/admin/customers?phone=${encodeURIComponent(phone)}`,
+      { method: "DELETE", headers }
+    );
+    if (res.ok) load();
+  }
+
+  if (loading) {
+    return (
+      <div className="py-16 flex justify-center">
+        <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Alerta de Clientes Inativos (Sumidos há X+ meses) */}
+      <section className="rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-500/12 via-zinc-950 to-zinc-950 p-4 space-y-3 animate-fade-in-up">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-sm font-bold text-white">
+                Alerta de Clientes Inativos
+              </h2>
+              <p className="text-xs text-zinc-400">
+                {inactiveClients.length > 0
+                  ? `${inactiveClients.length} cliente(s) não corta(m) há ${inactiveMonths} ${inactiveMonths === 1 ? "mês" : "meses"} ou mais.`
+                  : `Nenhum cliente sumido há ${inactiveMonths}+ ${inactiveMonths === 1 ? "mês" : "meses"}!`}
+              </p>
+            </div>
+          </div>
+          {savingMonths && (
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+          )}
+        </div>
+
+        {/* Seletor de X meses */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-zinc-400 mr-1">Alertar após:</span>
+          {[1, 2, 3, 6].map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => handleChangeInactiveMonths(m)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                inactiveMonths === m
+                  ? "bg-amber-400 text-zinc-950 border-amber-400"
+                  : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-amber-500/50"
+              }`}
+            >
+              {m} {m === 1 ? "mês" : "meses"}
+            </button>
+          ))}
+        </div>
+
+        {inactiveClients.length > 0 && (
+          <div className="space-y-2 pt-1 max-h-56 overflow-y-auto pr-1">
+            {inactiveClients.slice(0, 8).map((c) => {
+              const waMsg = `Olá ${c.name}! Sentimos sua falta aqui na Lorak Barbearia 💈 Já faz um tempinho desde seu último corte — bora agendar seu próximo horário? https://lorak-barbearia.vercel.app/agendar`;
+              return (
+                <div
+                  key={c.phone}
+                  className="rounded-xl border border-amber-500/25 bg-zinc-950/80 px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white truncate">
+                      {c.name}
+                    </p>
+                    <p className="text-[11px] text-amber-300">
+                      Há {c.daysSinceLastVisit} dias sem cortar •{" "}
+                      {c.totalCuts} {c.totalCuts === 1 ? "corte" : "cortes"}
+                    </p>
+                  </div>
+                  <a
+                    href={`https://wa.me/55${c.phone}?text=${encodeURIComponent(waMsg)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 shrink-0 hover:brightness-110 transition"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    Chamar
+                  </a>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Ações + Busca */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            setModal({ phone: "", name: "", notes: "", isEdit: false })
+          }
+          className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 py-2.5 px-4 text-xs font-bold text-zinc-950 hover:bg-orange-400 transition cursor-pointer"
+        >
+          <UserPlus className="w-4 h-4" />
+          Novo Cliente
+        </button>
+        <button
+          type="button"
+          onClick={load}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-xs text-zinc-300 hover:border-orange-500/50 cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Atualizar
+        </button>
+      </div>
+
+      <div className="relative">
+        <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <input
+          type="text"
+          placeholder="Buscar por nome ou telefone..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 pl-10 pr-3 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-orange-500 focus:outline-none"
+        />
+      </div>
+
+      {/* Filtros */}
+      <div className="flex flex-wrap gap-1.5">
+        {(
+          [
+            ["all", `Todos (${unifiedClients.length})`],
+            ["inactive", `Inativos (${inactiveClients.length})`],
+            ["loyal", "Mais fiéis"],
+            [
+              "unregistered",
+              `Sem cadastro (${unifiedClients.filter((c) => !c.isRegistered).length})`,
+            ],
+          ] as const
+        ).map(([val, label]) => (
+          <button
+            key={val}
+            type="button"
+            onClick={() => setFilter(val)}
+            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+              filter === val
+                ? "bg-orange-500 text-zinc-950 border-orange-500"
+                : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-zinc-200"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Lista de Clientes */}
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-950/60 p-8 text-center text-xs text-zinc-500 space-y-2">
+          <Users className="w-7 h-7 text-zinc-700 mx-auto" />
+          <p>Nenhum cliente encontrado neste filtro.</p>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {filtered.map((c) => {
+            const isExpanded = expandedPhone === c.phone;
+            const isInactive =
+              c.daysSinceLastVisit !== null &&
+              c.daysSinceLastVisit >= thresholdDays;
+
+            return (
+              <div
+                key={c.phone}
+                className={`rounded-2xl border bg-zinc-950/90 p-3.5 space-y-2.5 transition ${
+                  isInactive ? "border-amber-500/35" : "border-zinc-800"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedPhone(isExpanded ? null : c.phone)
+                    }
+                    className="flex-1 text-left min-w-0 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-white truncate">
+                        {c.name}
+                      </span>
+                      {isInactive && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-bold">
+                          Sumido ({c.daysSinceLastVisit}d)
+                        </span>
+                      )}
+                      {!c.isRegistered && (
+                        <span className="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 text-[10px] font-semibold">
+                          Só no histórico
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      {formatPhoneDisplay(c.phone)} •{" "}
+                      <strong className="text-orange-400">
+                        {c.totalCuts} {c.totalCuts === 1 ? "corte" : "cortes"}
+                      </strong>
+                      {c.totalSpentCents > 0 && (
+                        <> • {formatPriceBRL(c.totalSpentCents)}</>
+                      )}
+                    </p>
+                    {c.lastVisitDate && (
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        Última visita: {formatDateBRShort(c.lastVisitDate)}
+                      </p>
+                    )}
+                  </button>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <a
+                      href={`https://wa.me/55${c.phone}?text=${encodeURIComponent(
+                        `Olá ${c.name}! Aqui é da Lorak Barbearia 💈`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-2 rounded-lg text-emerald-400 hover:bg-zinc-900"
+                      title="WhatsApp"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModal({
+                          phone: formatPhoneInput(c.phone),
+                          name: c.name,
+                          notes: c.notes,
+                          isEdit: c.isRegistered,
+                        })
+                      }
+                      className="p-2 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                      title="Editar / Cadastrar"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    {c.isRegistered && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomer(c.phone, c.name)}
+                        className="p-2 rounded-lg text-zinc-500 hover:text-red-400 cursor-pointer"
+                        title="Remover da base"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedPhone(isExpanded ? null : c.phone)
+                      }
+                      className="p-1.5 rounded-lg text-zinc-500 hover:text-white cursor-pointer"
+                    >
+                      {isExpanded ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {c.notes && (
+                  <p className="text-xs text-zinc-400 italic">Obs: {c.notes}</p>
+                )}
+
+                {/* Histórico completo do cliente */}
+                {isExpanded && (
+                  <div className="pt-2 border-t border-zinc-800/80 space-y-1.5 animate-fade-in-up">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                      Histórico de atendimentos ({c.history.length})
+                    </p>
+                    {c.history.length === 0 ? (
+                      <p className="text-xs text-zinc-500">
+                        Nenhum atendimento registrado ainda.
+                      </p>
+                    ) : (
+                      c.history.map((a) => (
+                        <div
+                          key={a.id}
+                          className="rounded-lg bg-zinc-900/70 px-3 py-1.5 flex items-center justify-between text-xs"
+                        >
+                          <span className="text-zinc-200 truncate">
+                            <Calendar className="w-3 h-3 inline mr-1.5 text-orange-400" />
+                            {formatDateBRShort(a.date)} às {a.startTime} —{" "}
+                            {a.serviceName}
+                          </span>
+                          {a.priceCents > 0 && (
+                            <span className="text-orange-400 font-semibold shrink-0 ml-2">
+                              {formatPriceBRL(a.priceCents)}
+                            </span>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal Novo / Editar Cliente */}
+      {modal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4">
+          <form
+            onSubmit={handleSaveModal}
+            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg uppercase text-white">
+                {modal.isEdit ? "Editar Cliente" : "Cadastrar Cliente"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModal(null)}
+                className="text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <input
+              type="tel"
+              required
+              placeholder="Telefone com DDD *"
+              value={modal.phone}
+              onChange={(e) =>
+                setModal({ ...modal, phone: formatPhoneInput(e.target.value) })
+              }
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+            />
+            <input
+              type="text"
+              required
+              placeholder="Nome completo *"
+              value={modal.name}
+              onChange={(e) => setModal({ ...modal, name: e.target.value })}
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+            />
+            <input
+              type="text"
+              placeholder="Preferência de corte / observação (opcional)"
+              value={modal.notes}
+              onChange={(e) => setModal({ ...modal, notes: e.target.value })}
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+            />
+            <button
+              type="submit"
+              disabled={savingModal}
+              className="w-full rounded-xl bg-orange-500 py-3 text-sm font-bold text-zinc-950 cursor-pointer"
+            >
+              {savingModal ? "Salvando..." : "Salvar Cliente"}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

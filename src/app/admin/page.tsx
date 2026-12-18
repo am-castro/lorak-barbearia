@@ -13,7 +13,6 @@ import {
   AlertCircle,
   BarChart3,
   Calendar,
-  Clock,
   Image as ImageIcon,
   Loader2,
   LogOut,
@@ -21,17 +20,18 @@ import {
   Settings,
   ShieldAlert,
   Share,
+  Users,
 } from "lucide-react";
 import { BARBERSHOP_INFO } from "@/config/barbershop";
 import { createGoogleProvider, getClientAuth } from "@/lib/firebase-client";
 import { AdminDashboardTab } from "@/components/admin/AdminDashboardTab";
 import { AdminAgendaTab } from "@/components/admin/AdminAgendaTab";
+import { AdminCustomersTab } from "@/components/admin/AdminCustomersTab";
 import { AdminCatalogTab } from "@/components/admin/AdminCatalogTab";
 import { AdminGalleryTab } from "@/components/admin/AdminGalleryTab";
-import { AdminHoursTab } from "@/components/admin/AdminHoursTab";
 import { AdminAccessTab } from "@/components/admin/AdminAccessTab";
 
-type AdminTabKey = "dashboard" | "agenda" | "catalog" | "gallery" | "hours" | "access";
+type AdminTabKey = "dashboard" | "agenda" | "customers" | "catalog" | "gallery" | "access";
 
 export default function AdminPage() {
   const [authLoading, setAuthLoading] = useState(true);
@@ -256,10 +256,10 @@ export default function AdminPage() {
   const tabTitles: Record<AdminTabKey, string> = {
     dashboard: "Dashboard & Fidelidade",
     agenda: "Agenda & WhatsApp",
+    customers: "Clientes & Inativos",
     catalog: "Serviços & Barbeiros",
     gallery: "Galeria do Site",
-    hours: "Horários & Folgas",
-    access: "Config & Acessos",
+    access: "Config, Horários & Backups",
   };
 
   return (
@@ -328,14 +328,14 @@ export default function AdminPage() {
         {activeTab === "agenda" && (
           <AdminAgendaTab getAuthHeaders={getAuthHeaders} />
         )}
+        {activeTab === "customers" && (
+          <AdminCustomersTab getAuthHeaders={getAuthHeaders} />
+        )}
         {activeTab === "catalog" && (
           <AdminCatalogTab getAuthHeaders={getAuthHeaders} />
         )}
         {activeTab === "gallery" && (
           <AdminGalleryTab getAuthHeaders={getAuthHeaders} />
-        )}
-        {activeTab === "hours" && (
-          <AdminHoursTab getAuthHeaders={getAuthHeaders} />
         )}
         {activeTab === "access" && (
           <AdminAccessTab getAuthHeaders={getAuthHeaders} />
@@ -349,9 +349,9 @@ export default function AdminPage() {
             [
               ["dashboard", "Painel", BarChart3],
               ["agenda", "Agenda", Calendar],
+              ["customers", "Clientes", Users],
               ["catalog", "Catálogo", Scissors],
               ["gallery", "Fotos", ImageIcon],
-              ["hours", "Horários", Clock],
               ["access", "Config", Settings],
             ] as const
           ).map(([key, label, Icon]) => {

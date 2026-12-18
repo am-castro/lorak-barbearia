@@ -42,3 +42,10 @@ export function createGoogleProvider(): GoogleAuthProvider {
   provider.setCustomParameters({ prompt: "select_account" });
   return provider;
 }
+
+export function createGoogleDriveProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.addScope("https://www.googleapis.com/auth/drive.file");
+  provider.setCustomParameters({ prompt: "consent" });
+  return provider;
+}

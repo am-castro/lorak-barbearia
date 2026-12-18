@@ -13,6 +13,10 @@ export interface BarbershopScheduleSettings {
   slotIntervalMinutes: number;
   blockedDates: string[]; // ["YYYY-MM-DD"]
   whatsappPhone: string; // digits only (DDD + number), e.g. "85999999999"
+  inactiveAlertMonths: number; // default 2 meses
+  lastDriveBackupAt?: string;
+  lastDriveBackupEmail?: string;
+  lastDriveBackupUrl?: string;
   updatedAt?: string;
 }
 
@@ -26,6 +30,7 @@ export function getDefaultScheduleSettings(): BarbershopScheduleSettings {
     slotIntervalMinutes: BARBERSHOP_INFO.slotIntervalMinutes,
     blockedDates: [],
     whatsappPhone: "",
+    inactiveAlertMonths: 2,
   };
 }
 
@@ -73,11 +78,27 @@ function sanitizeSettings(raw: Partial<BarbershopScheduleSettings>): BarbershopS
   const whatsappPhone =
     rawWa.startsWith("55") && rawWa.length >= 12 ? rawWa.slice(2, 13) : rawWa.slice(0, 11);
 
+  const inactiveRaw = Number(raw.inactiveAlertMonths);
+  const inactiveAlertMonths =
+    Number.isFinite(inactiveRaw) && inactiveRaw >= 1 && inactiveRaw <= 24
+      ? Math.round(inactiveRaw)
+      : defaults.inactiveAlertMonths;
+
   return {
     openingHours,
     slotIntervalMinutes,
     blockedDates,
     whatsappPhone,
+    inactiveAlertMonths,
+    ...(typeof raw.lastDriveBackupAt === "string"
+      ? { lastDriveBackupAt: raw.lastDriveBackupAt }
+      : {}),
+    ...(typeof raw.lastDriveBackupEmail === "string"
+      ? { lastDriveBackupEmail: raw.lastDriveBackupEmail }
+      : {}),
+    ...(typeof raw.lastDriveBackupUrl === "string"
+      ? { lastDriveBackupUrl: raw.lastDriveBackupUrl }
+      : {}),
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : undefined,
   };
 }
