@@ -32,6 +32,10 @@ export async function PUT(request: NextRequest) {
         body.inactiveAlertMonths !== undefined
           ? Number(body.inactiveAlertMonths)
           : undefined,
+      messageTemplates:
+        body.messageTemplates && typeof body.messageTemplates === "object"
+          ? body.messageTemplates
+          : undefined,
     });
     return NextResponse.json({ settings });
   } catch (error) {

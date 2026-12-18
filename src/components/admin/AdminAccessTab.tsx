@@ -20,6 +20,12 @@ import {
 } from "lucide-react";
 import type { DailyCloudBackupSummary } from "@/lib/backup-store";
 import { createGoogleDriveProvider, getClientAuth } from "@/lib/firebase-client";
+import {
+  AVAILABLE_MACROS,
+  DEFAULT_MESSAGE_TEMPLATES,
+  renderMessageTemplate,
+  type MessageTemplatesConfig,
+} from "@/lib/message-templates";
 import { formatPhoneInput, normalizePhone } from "@/lib/phone";
 import { getFortalezaNow } from "@/lib/schedule";
 import { AdminHoursTab } from "@/components/admin/AdminHoursTab";
@@ -37,6 +43,13 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
   const [ownerEmails, setOwnerEmails] = useState<string[]>([]);
   const [newEmail, setNewEmail] = useState("");
   const [whatsappInput, setWhatsappInput] = useState("");
+  const [templates, setTemplates] = useState<MessageTemplatesConfig>({
+    ...DEFAULT_MESSAGE_TEMPLATES,
+  });
+  const [activeTemplateField, setActiveTemplateField] =
+    useState<keyof MessageTemplatesConfig>("inactiveClient");
+  const [savingTemplates, setSavingTemplates] = useState(false);
+  const [templatesSaved, setTemplatesSaved] = useState(false);
   const [lastDriveBackupAt, setLastDriveBackupAt] = useState<string>("");
   const [lastDriveBackupEmail, setLastDriveBackupEmail] = useState<string>("");
   const [lastDriveBackupUrl, setLastDriveBackupUrl] = useState<string>("");
@@ -75,6 +88,12 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
         const sData = await settingsRes.json();
         const s = sData?.settings;
         if (s?.whatsappPhone) setWhatsappInput(formatPhoneInput(s.whatsappPhone));
+        if (s?.messageTemplates) {
+          setTemplates({
+            ...DEFAULT_MESSAGE_TEMPLATES,
+            ...s.messageTemplates,
+          });
+        }
         setLastDriveBackupAt(s?.lastDriveBackupAt ?? "");
         setLastDriveBackupEmail(s?.lastDriveBackupEmail ?? "");
         setLastDriveBackupUrl(s?.lastDriveBackupUrl ?? "");
@@ -151,6 +170,37 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
     } finally {
       setSavingWa(false);
     }
+  }
+
+  async function handleSaveTemplates(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingTemplates(true);
+    setErrorMsg("");
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ messageTemplates: templates }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Erro ao salvar mensagens automáticas.");
+      }
+      setTemplatesSaved(true);
+      setTimeout(() => setTemplatesSaved(false), 2500);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Erro ao salvar.");
+    } finally {
+      setSavingTemplates(false);
+    }
+  }
+
+  function insertMacro(token: string) {
+    setTemplates((prev) => ({
+      ...prev,
+      [activeTemplateField]: `${prev[activeTemplateField]}${prev[activeTemplateField].endsWith(" ") || prev[activeTemplateField].length === 0 ? "" : " "}${token}`,
+    }));
   }
 
   async function handleExportJson() {
@@ -290,7 +340,7 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
           [
             ["backup", "Backups", HardDrive],
             ["hours", "Horários", Clock],
-            ["access", "Acessos", ShieldCheck],
+            ["access", "Ajustes", ShieldCheck],
           ] as const
         ).map(([key, label, Icon]) => (
           <button
@@ -520,6 +570,146 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
                 )}
               </button>
             </div>
+          </form>
+
+          {/* Mensagens Automáticas com Macros */}
+          <form
+            onSubmit={handleSaveTemplates}
+            className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-3.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-orange-400" />
+                <h3 className="text-sm font-bold text-white">
+                  Mensagens Automáticas (Macros)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTemplates({ ...DEFAULT_MESSAGE_TEMPLATES })}
+                className="text-[11px] text-zinc-400 hover:text-orange-400 cursor-pointer"
+              >
+                Restaurar padrão
+              </button>
+            </div>
+
+            <p className="text-xs text-zinc-400">
+              Personalize as mensagens enviadas no WhatsApp. Toque em uma macro abaixo para inserir automaticamente no campo selecionado.
+            </p>
+
+            {/* Chips de Macros clicáveis */}
+            <div className="flex flex-wrap gap-1.5">
+              {AVAILABLE_MACROS.map((m) => (
+                <button
+                  key={m.token}
+                  type="button"
+                  onClick={() => insertMacro(m.token)}
+                  title={m.label}
+                  className="px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-orange-500/60 text-[11px] font-mono text-orange-300 cursor-pointer transition"
+                >
+                  {m.token}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-amber-300">
+                  Cliente que parou de ir (preocupação / retorno)
+                </label>
+                <textarea
+                  rows={3}
+                  value={templates.inactiveClient}
+                  onFocus={() => setActiveTemplateField("inactiveClient")}
+                  onChange={(e) =>
+                    setTemplates({ ...templates, inactiveClient: e.target.value })
+                  }
+                  className={`w-full rounded-xl border bg-zinc-900 p-2.5 text-xs text-white focus:outline-none ${
+                    activeTemplateField === "inactiveClient"
+                      ? "border-orange-500"
+                      : "border-zinc-800"
+                  }`}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-emerald-300">
+                  Cliente mais fiel (parabenizar / presentear)
+                </label>
+                <textarea
+                  rows={3}
+                  value={templates.loyalClient}
+                  onFocus={() => setActiveTemplateField("loyalClient")}
+                  onChange={(e) =>
+                    setTemplates({ ...templates, loyalClient: e.target.value })
+                  }
+                  className={`w-full rounded-xl border bg-zinc-900 p-2.5 text-xs text-white focus:outline-none ${
+                    activeTemplateField === "loyalClient"
+                      ? "border-orange-500"
+                      : "border-zinc-800"
+                  }`}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-zinc-200">
+                  Confirmação de agendamento (Agenda)
+                </label>
+                <textarea
+                  rows={2}
+                  value={templates.appointmentConfirm}
+                  onFocus={() => setActiveTemplateField("appointmentConfirm")}
+                  onChange={(e) =>
+                    setTemplates({
+                      ...templates,
+                      appointmentConfirm: e.target.value,
+                    })
+                  }
+                  className={`w-full rounded-xl border bg-zinc-900 p-2.5 text-xs text-white focus:outline-none ${
+                    activeTemplateField === "appointmentConfirm"
+                      ? "border-orange-500"
+                      : "border-zinc-800"
+                  }`}
+                />
+              </div>
+            </div>
+
+            {/* Pré-visualização ao vivo da macro selecionada */}
+            <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-3 space-y-1">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                Pré-visualização (exemplo)
+              </p>
+              <p className="text-xs text-zinc-200 leading-relaxed">
+                {renderMessageTemplate(templates[activeTemplateField], {
+                  clientName: "Marcos Silva",
+                  clientPhone: "(85) 99999-9999",
+                  clientCuts: 8,
+                  clientDaysAway: 65,
+                  clientLastVisit: "14/10/2026",
+                  appointmentService: "Corte Clássico / Fade",
+                  appointmentDate: "21/12/2026",
+                  appointmentTime: "14:00",
+                  appointmentBarber: "Karol",
+                })}
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingTemplates}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 py-2.5 text-xs font-bold text-zinc-950 hover:bg-orange-400 disabled:opacity-50 cursor-pointer"
+            >
+              {templatesSaved ? (
+                <>
+                  <Check className="w-4 h-4 stroke-[3]" />
+                  Mensagens salvas!
+                </>
+              ) : savingTemplates ? (
+                "Salvando..."
+              ) : (
+                "Salvar Mensagens Automáticas"
+              )}
+            </button>
           </form>
 
           {/* Liberação de Login */}

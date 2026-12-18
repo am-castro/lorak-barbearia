@@ -25,6 +25,11 @@ import {
 import type { AppointmentRecord } from "@/lib/appointments-store";
 import type { CustomerRecord } from "@/lib/customers-store";
 import {
+  DEFAULT_MESSAGE_TEMPLATES,
+  renderMessageTemplate,
+  type MessageTemplatesConfig,
+} from "@/lib/message-templates";
+import {
   formatPhoneDisplay,
   formatPhoneInput,
   isValidBrazilianPhone,
@@ -48,6 +53,9 @@ function normalizeMatch(s: string): string {
 export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [templates, setTemplates] = useState<MessageTemplatesConfig>({
+    ...DEFAULT_MESSAGE_TEMPLATES,
+  });
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [barbers, setBarbers] = useState<BarberProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -84,10 +92,11 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     setErrorMsg("");
     try {
       const headers = await getAuthHeaders();
-      const [apptsRes, catRes, custRes] = await Promise.all([
+      const [apptsRes, catRes, custRes, setRes] = await Promise.all([
         fetch("/api/admin/appointments", { headers, cache: "no-store" }),
         fetch("/api/catalog", { cache: "no-store" }),
         fetch("/api/admin/customers", { headers, cache: "no-store" }),
+        fetch("/api/settings", { cache: "no-store" }),
       ]);
       const apptsData = await apptsRes.json();
       if (!apptsRes.ok) {
@@ -102,6 +111,15 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         setCustomers(
           Array.isArray(custData.customers) ? custData.customers : []
         );
+      }
+      if (setRes.ok) {
+        const setData = await setRes.json();
+        if (setData?.settings?.messageTemplates) {
+          setTemplates({
+            ...DEFAULT_MESSAGE_TEMPLATES,
+            ...setData.settings.messageTemplates,
+          });
+        }
       }
 
       if (catRes.ok) {
@@ -450,7 +468,15 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
             const isConfirmed = appt.status === "confirmed";
             const waDigits = appt.phone.replace(/\D/g, "");
             const waUrl = `https://wa.me/55${waDigits}?text=${encodeURIComponent(
-              `Olá ${appt.customerName}! Seu horário de ${appt.serviceName} na Lorak Barbearia está confirmado para ${formatDateBR(appt.date)} às ${appt.startTime}.`
+              renderMessageTemplate(templates.appointmentConfirm, {
+                clientName: customersMap.get(appt.phone)?.name || appt.customerName,
+                clientPhone: formatPhoneDisplay(appt.phone),
+                clientCuts: cutsCountByPhone.get(appt.phone) ?? 1,
+                appointmentService: appt.serviceName,
+                appointmentDate: formatDateBR(appt.date),
+                appointmentTime: appt.startTime,
+                appointmentBarber: appt.barberName,
+              })
             )}`;
 
             return (

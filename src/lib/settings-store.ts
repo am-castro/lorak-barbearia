@@ -7,6 +7,10 @@ import {
   type DaySchedule,
 } from "@/config/barbershop";
 import { getFirestoreDb } from "@/lib/firebase";
+import {
+  DEFAULT_MESSAGE_TEMPLATES,
+  type MessageTemplatesConfig,
+} from "@/lib/message-templates";
 
 export interface BarbershopScheduleSettings {
   openingHours: DaySchedule[];
@@ -14,6 +18,7 @@ export interface BarbershopScheduleSettings {
   blockedDates: string[]; // ["YYYY-MM-DD"]
   whatsappPhone: string; // digits only (DDD + number), e.g. "85999999999"
   inactiveAlertMonths: number; // default 2 meses
+  messageTemplates: MessageTemplatesConfig;
   lastDriveBackupAt?: string;
   lastDriveBackupEmail?: string;
   lastDriveBackupUrl?: string;
@@ -31,6 +36,7 @@ export function getDefaultScheduleSettings(): BarbershopScheduleSettings {
     blockedDates: [],
     whatsappPhone: "",
     inactiveAlertMonths: 2,
+    messageTemplates: { ...DEFAULT_MESSAGE_TEMPLATES },
   };
 }
 
@@ -84,12 +90,34 @@ function sanitizeSettings(raw: Partial<BarbershopScheduleSettings>): BarbershopS
       ? Math.round(inactiveRaw)
       : defaults.inactiveAlertMonths;
 
+  const rawTpl = raw.messageTemplates;
+  const cleanTpl = (val: unknown, fallback: string): string =>
+    typeof val === "string" && val.trim().length > 0
+      ? val.trim().slice(0, 800)
+      : fallback;
+
+  const messageTemplates: MessageTemplatesConfig = {
+    inactiveClient: cleanTpl(
+      rawTpl?.inactiveClient,
+      DEFAULT_MESSAGE_TEMPLATES.inactiveClient
+    ),
+    loyalClient: cleanTpl(
+      rawTpl?.loyalClient,
+      DEFAULT_MESSAGE_TEMPLATES.loyalClient
+    ),
+    appointmentConfirm: cleanTpl(
+      rawTpl?.appointmentConfirm,
+      DEFAULT_MESSAGE_TEMPLATES.appointmentConfirm
+    ),
+  };
+
   return {
     openingHours,
     slotIntervalMinutes,
     blockedDates,
     whatsappPhone,
     inactiveAlertMonths,
+    messageTemplates,
     ...(typeof raw.lastDriveBackupAt === "string"
       ? { lastDriveBackupAt: raw.lastDriveBackupAt }
       : {}),

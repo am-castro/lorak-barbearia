@@ -19,6 +19,11 @@ import {
 import { formatPriceBRL } from "@/config/barbershop";
 import type { AppointmentRecord } from "@/lib/appointments-store";
 import type { CustomerRecord } from "@/lib/customers-store";
+import {
+  DEFAULT_MESSAGE_TEMPLATES,
+  renderMessageTemplate,
+  type MessageTemplatesConfig,
+} from "@/lib/message-templates";
 import { formatPhoneDisplay, formatPhoneInput } from "@/lib/phone";
 import { getFortalezaNow } from "@/lib/schedule";
 
@@ -54,6 +59,9 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
   const [inactiveMonths, setInactiveMonths] = useState<number>(2);
+  const [templates, setTemplates] = useState<MessageTemplatesConfig>({
+    ...DEFAULT_MESSAGE_TEMPLATES,
+  });
   const [loading, setLoading] = useState(true);
   const [savingMonths, setSavingMonths] = useState(false);
 
@@ -92,6 +100,12 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
         const s = await setRes.json();
         if (typeof s?.settings?.inactiveAlertMonths === "number") {
           setInactiveMonths(s.settings.inactiveAlertMonths);
+        }
+        if (s?.settings?.messageTemplates) {
+          setTemplates({
+            ...DEFAULT_MESSAGE_TEMPLATES,
+            ...s.settings.messageTemplates,
+          });
         }
       }
     } finally {
@@ -299,7 +313,15 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
         {inactiveClients.length > 0 && (
           <div className="space-y-2 pt-1 max-h-56 overflow-y-auto pr-1">
             {inactiveClients.slice(0, 8).map((c) => {
-              const waMsg = `Olá ${c.name}! Sentimos sua falta aqui na Lorak Barbearia 💈 Já faz um tempinho desde seu último corte — bora agendar seu próximo horário? https://lorak-barbearia.vercel.app/agendar`;
+              const waMsg = renderMessageTemplate(templates.inactiveClient, {
+                clientName: c.name,
+                clientPhone: formatPhoneDisplay(c.phone),
+                clientCuts: c.totalCuts,
+                clientDaysAway: c.daysSinceLastVisit,
+                clientLastVisit: c.lastVisitDate
+                  ? formatDateBRShort(c.lastVisitDate)
+                  : undefined,
+              });
               return (
                 <div
                   key={c.phone}

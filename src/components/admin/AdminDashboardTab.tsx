@@ -22,6 +22,11 @@ import {
 import { formatPriceBRL } from "@/config/barbershop";
 import type { AppointmentRecord } from "@/lib/appointments-store";
 import type { CustomerRecord } from "@/lib/customers-store";
+import {
+  DEFAULT_MESSAGE_TEMPLATES,
+  renderMessageTemplate,
+  type MessageTemplatesConfig,
+} from "@/lib/message-templates";
 import { formatPhoneDisplay, formatPhoneInput } from "@/lib/phone";
 import { getFortalezaNow } from "@/lib/schedule";
 
@@ -60,6 +65,9 @@ const WEEKDAY_FULL_LABELS = [
 export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [templates, setTemplates] = useState<MessageTemplatesConfig>({
+    ...DEFAULT_MESSAGE_TEMPLATES,
+  });
   const [loading, setLoading] = useState(true);
 
   const todayIso = useMemo(() => getFortalezaNow().dateStr, []);
@@ -85,9 +93,10 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
     setLoading(true);
     try {
       const headers = await getAuthHeaders();
-      const [apptsRes, custRes] = await Promise.all([
+      const [apptsRes, custRes, setRes] = await Promise.all([
         fetch("/api/admin/appointments", { headers, cache: "no-store" }),
         fetch("/api/admin/customers", { headers, cache: "no-store" }),
+        fetch("/api/settings", { cache: "no-store" }),
       ]);
       if (apptsRes.ok) {
         const d = await apptsRes.json();
@@ -96,6 +105,15 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
       if (custRes.ok) {
         const c = await custRes.json();
         setCustomers(Array.isArray(c.customers) ? c.customers : []);
+      }
+      if (setRes.ok) {
+        const s = await setRes.json();
+        if (s?.settings?.messageTemplates) {
+          setTemplates({
+            ...DEFAULT_MESSAGE_TEMPLATES,
+            ...s.settings.messageTemplates,
+          });
+        }
       }
     } finally {
       setLoading(false);
@@ -520,7 +538,12 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
 
           <a
             href={`https://wa.me/55${champion.phone}?text=${encodeURIComponent(
-              `Olá ${champion.name}! 🏆 Aqui é da Lorak Barbearia! Você foi nosso cliente #1 mais fiel (${champion.cuts} atendimentos) e queremos te agradecer com um presente especial no seu próximo corte! 💈`
+              renderMessageTemplate(templates.loyalClient, {
+                clientName: champion.name,
+                clientPhone: formatPhoneDisplay(champion.phone),
+                clientCuts: champion.cuts,
+                clientLastVisit: formatShortDateBR(champion.lastDate),
+              })
             )}`}
             target="_blank"
             rel="noopener noreferrer"
