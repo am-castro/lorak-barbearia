@@ -23,6 +23,16 @@ export async function PATCH(
           : undefined,
       status: validStatuses.includes(body.status) ? body.status : undefined,
       paid: typeof body.paid === "boolean" ? body.paid : undefined,
+      paymentMethodId:
+        typeof body.paymentMethodId === "string"
+          ? body.paymentMethodId
+          : undefined,
+      paymentMethodName:
+        typeof body.paymentMethodName === "string"
+          ? body.paymentMethodName
+          : undefined,
+      feePercent:
+        body.feePercent !== undefined ? Number(body.feePercent) : undefined,
       notes: typeof body.notes === "string" ? body.notes : undefined,
       rejectionReason:
         typeof body.rejectionReason === "string"

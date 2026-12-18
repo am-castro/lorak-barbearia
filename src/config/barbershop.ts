@@ -57,6 +57,19 @@ export const GALLERY_CATEGORIES = [
 
 export type GalleryCategory = (typeof GALLERY_CATEGORIES)[number];
 
+export interface PaymentMethodConfig {
+  id: string;
+  name: string;
+  feePercent: number; // ex: 0, 0.37, 1.99, 3.99
+}
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig[] = [
+  { id: "dinheiro", name: "Dinheiro", feePercent: 0 },
+  { id: "pix", name: "Pix", feePercent: 0 },
+  { id: "debito", name: "Débito", feePercent: 1.99 },
+  { id: "credito", name: "Crédito", feePercent: 3.99 },
+];
+
 // Horários conforme tabela oficial da Lorak Barbearia
 export const OPENING_HOURS: DaySchedule[] = [
   { dayOfWeek: 1, label: "Segunda-feira", shortLabel: "Seg", open: "10:00", close: "18:30" },

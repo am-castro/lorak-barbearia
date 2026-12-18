@@ -3,8 +3,10 @@ import path from "path";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import {
   BARBERSHOP_INFO,
+  DEFAULT_PAYMENT_METHODS,
   OPENING_HOURS,
   type DaySchedule,
+  type PaymentMethodConfig,
 } from "@/config/barbershop";
 import { getFirestoreDb } from "@/lib/firebase";
 import {
@@ -12,13 +14,17 @@ import {
   type MessageTemplatesConfig,
 } from "@/lib/message-templates";
 
+export type { PaymentMethodConfig };
+export { DEFAULT_PAYMENT_METHODS };
+
 export interface BarbershopScheduleSettings {
   openingHours: DaySchedule[];
   slotIntervalMinutes: number;
   blockedDates: string[]; // ["YYYY-MM-DD"]
-  whatsappPhone: string; // digits only (DDD + number), e.g. "85999999999"
+  whatsappPhone: string; // digits only (DDD + number), e.g. "85997464664"
   inactiveAlertMonths: number; // default 2 meses
   messageTemplates: MessageTemplatesConfig;
+  paymentMethods: PaymentMethodConfig[];
   lastDriveBackupAt?: string;
   lastDriveBackupEmail?: string;
   lastDriveBackupUrl?: string;
@@ -38,6 +44,7 @@ export function getDefaultScheduleSettings(): BarbershopScheduleSettings {
     whatsappPhone: DEFAULT_BARBERSHOP_WHATSAPP,
     inactiveAlertMonths: 2,
     messageTemplates: { ...DEFAULT_MESSAGE_TEMPLATES },
+    paymentMethods: DEFAULT_PAYMENT_METHODS.map((p) => ({ ...p })),
   };
 }
 
@@ -113,6 +120,32 @@ function sanitizeSettings(raw: Partial<BarbershopScheduleSettings>): BarbershopS
     ),
   };
 
+  const paymentMethods: PaymentMethodConfig[] = Array.isArray(raw.paymentMethods)
+    ? raw.paymentMethods
+        .filter((item): item is PaymentMethodConfig => Boolean(item && typeof item === "object"))
+        .map((item, idx) => {
+          const name = String(item.name ?? "").trim().slice(0, 50);
+          const id =
+            String(item.id ?? "").trim() ||
+            name
+              .toLowerCase()
+              .normalize("NFD")
+              .replace(/[\u0300-\u036f]/g, "")
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/^-+|-+$/g, "") ||
+            `pm-${idx}`;
+          const parsedFee = Number(
+            String(item.feePercent ?? 0).replace(",", ".")
+          );
+          const feePercent =
+            Number.isFinite(parsedFee) && parsedFee >= 0 && parsedFee <= 100
+              ? Math.round(parsedFee * 10000) / 10000
+              : 0;
+          return { id, name, feePercent };
+        })
+        .filter((item) => item.name.length > 0)
+    : defaults.paymentMethods;
+
   return {
     openingHours,
     slotIntervalMinutes,
@@ -120,6 +153,7 @@ function sanitizeSettings(raw: Partial<BarbershopScheduleSettings>): BarbershopS
     whatsappPhone,
     inactiveAlertMonths,
     messageTemplates,
+    paymentMethods,
     ...(typeof raw.lastDriveBackupAt === "string"
       ? { lastDriveBackupAt: raw.lastDriveBackupAt }
       : {}),

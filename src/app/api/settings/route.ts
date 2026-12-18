@@ -36,6 +36,9 @@ export async function PUT(request: NextRequest) {
         body.messageTemplates && typeof body.messageTemplates === "object"
           ? body.messageTemplates
           : undefined,
+      paymentMethods: Array.isArray(body.paymentMethods)
+        ? body.paymentMethods
+        : undefined,
     });
     return NextResponse.json({ settings });
   } catch (error) {

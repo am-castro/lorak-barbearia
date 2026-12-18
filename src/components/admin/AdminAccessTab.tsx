@@ -8,12 +8,14 @@ import {
   CheckCircle2,
   Clock,
   Cloud,
+  CreditCard,
   Download,
   ExternalLink,
   HardDrive,
   Loader2,
   MailPlus,
   MessageCircle,
+  Plus,
   ShieldCheck,
   Trash2,
   Upload,
@@ -28,6 +30,10 @@ import {
 } from "@/lib/message-templates";
 import { formatPhoneInput, normalizePhone } from "@/lib/phone";
 import { getFortalezaNow } from "@/lib/schedule";
+import {
+  DEFAULT_PAYMENT_METHODS,
+  type PaymentMethodConfig,
+} from "@/config/barbershop";
 import { AdminHoursTab } from "@/components/admin/AdminHoursTab";
 
 interface AdminAccessTabProps {
@@ -50,6 +56,12 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
     useState<keyof MessageTemplatesConfig>("inactiveClient");
   const [savingTemplates, setSavingTemplates] = useState(false);
   const [templatesSaved, setTemplatesSaved] = useState(false);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>(
+    DEFAULT_PAYMENT_METHODS
+  );
+  const [newPmName, setNewPmName] = useState("");
+  const [newPmFee, setNewPmFee] = useState("");
+  const [savingPm, setSavingPm] = useState(false);
   const [lastDriveBackupAt, setLastDriveBackupAt] = useState<string>("");
   const [lastDriveBackupEmail, setLastDriveBackupEmail] = useState<string>("");
   const [lastDriveBackupUrl, setLastDriveBackupUrl] = useState<string>("");
@@ -93,6 +105,9 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
             ...DEFAULT_MESSAGE_TEMPLATES,
             ...s.messageTemplates,
           });
+        }
+        if (Array.isArray(s?.paymentMethods)) {
+          setPaymentMethods(s.paymentMethods);
         }
         setLastDriveBackupAt(s?.lastDriveBackupAt ?? "");
         setLastDriveBackupEmail(s?.lastDriveBackupEmail ?? "");
@@ -201,6 +216,58 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
       ...prev,
       [activeTemplateField]: `${prev[activeTemplateField]}${prev[activeTemplateField].endsWith(" ") || prev[activeTemplateField].length === 0 ? "" : " "}${token}`,
     }));
+  }
+
+  async function savePaymentMethodsList(nextList: PaymentMethodConfig[]) {
+    setSavingPm(true);
+    setErrorMsg("");
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ paymentMethods: nextList }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Erro ao salvar métodos de pagamento.");
+      }
+      const data = await res.json();
+      if (Array.isArray(data?.settings?.paymentMethods)) {
+        setPaymentMethods(data.settings.paymentMethods);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Erro ao salvar.");
+    } finally {
+      setSavingPm(false);
+    }
+  }
+
+  async function handleAddPaymentMethod(e: React.FormEvent) {
+    e.preventDefault();
+    const name = newPmName.trim();
+    if (!name) return;
+    const feeNum = Number(newPmFee.trim().replace(",", "."));
+    const feePercent =
+      Number.isFinite(feeNum) && feeNum >= 0 && feeNum <= 100
+        ? Math.round(feeNum * 10000) / 10000
+        : 0;
+    const id =
+      name
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") +
+      "-" +
+      Date.now().toString(36).slice(-3);
+
+    setNewPmName("");
+    setNewPmFee("");
+    await savePaymentMethodsList([
+      ...paymentMethods,
+      { id, name, feePercent },
+    ]);
   }
 
   async function handleExportJson() {
@@ -711,6 +778,83 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
               )}
             </button>
           </form>
+
+          {/* Métodos de Pagamento & Taxas (%) */}
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-3.5">
+            <div className="flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-emerald-400" />
+              <h3 className="text-sm font-bold text-white">
+                Métodos de Pagamento &amp; Taxas (%)
+              </h3>
+            </div>
+            <p className="text-xs text-zinc-400">
+              Cadastre as formas de pagamento e suas taxas exatas (ex.: <strong>0,37</strong>% ou <strong>3,99</strong>%) para calcular automaticamente o lucro bruto e líquido no Dashboard.
+            </p>
+
+            <form
+              onSubmit={handleAddPaymentMethod}
+              className="grid grid-cols-12 gap-2"
+            >
+              <input
+                type="text"
+                required
+                placeholder="Ex: Crédito, Pix..."
+                value={newPmName}
+                onChange={(e) => setNewPmName(e.target.value)}
+                className="col-span-6 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-orange-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="Taxa % (0,37)"
+                value={newPmFee}
+                onChange={(e) => setNewPmFee(e.target.value)}
+                className="col-span-3 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-orange-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={savingPm}
+                className="col-span-3 inline-flex items-center justify-center gap-1 rounded-xl bg-orange-500 px-2 py-2 text-xs font-bold text-zinc-950 hover:bg-orange-400 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add
+              </button>
+            </form>
+
+            <div className="space-y-2">
+              {paymentMethods.map((pm, idx) => (
+                <div
+                  key={pm.id}
+                  className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white truncate">
+                      {pm.name}
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      Taxa:{" "}
+                      <span className="text-orange-400 font-semibold">
+                        {pm.feePercent.toString().replace(".", ",")}%
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingPm}
+                    onClick={() =>
+                      savePaymentMethodsList(
+                        paymentMethods.filter((_, i) => i !== idx)
+                      )
+                    }
+                    className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 cursor-pointer"
+                    aria-label={`Remover ${pm.name}`}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
 
           {/* Liberação de Login */}
           <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-4">

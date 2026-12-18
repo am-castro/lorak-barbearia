@@ -202,7 +202,7 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
     [periodAppointments]
   );
 
-  // KPIs financeiros: Valor Arrecadado (Pago) vs Valor Previsto (A Receber)
+  // KPIs financeiros: Bruto, Taxas, Líquido (Pago) vs Previsto (A Receber)
   const totalCuts = confirmedInPeriod.length;
   const paidInPeriod = useMemo(
     () => confirmedInPeriod.filter((a) => Boolean(a.paid)),
@@ -216,6 +216,16 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
     () => paidInPeriod.reduce((sum, a) => sum + (a.priceCents || 0), 0),
     [paidInPeriod]
   );
+  const totalFeesCents = useMemo(
+    () =>
+      paidInPeriod.reduce((sum, a) => {
+        if (typeof a.feeCents === "number") return sum + a.feeCents;
+        const pct = a.feePercent ?? 0;
+        return sum + Math.round((a.priceCents || 0) * (pct / 100));
+      }, 0),
+    [paidInPeriod]
+  );
+  const netCollectedCents = Math.max(0, collectedRevenueCents - totalFeesCents);
   const expectedRevenueCents = useMemo(
     () => unpaidInPeriod.reduce((sum, a) => sum + (a.priceCents || 0), 0),
     [unpaidInPeriod]
@@ -473,16 +483,21 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
         >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
-              Arrecadado (Pago)
+              Líquido (Pago)
             </span>
             <DollarSign className="w-4 h-4 text-emerald-400" />
           </div>
           <p className="font-display text-2xl sm:text-3xl font-bold text-emerald-400">
-            {formatPriceBRL(collectedRevenueCents)}
+            {formatPriceBRL(netCollectedCents)}
           </p>
-          <p className="text-[11px] text-zinc-400">
-            {paidInPeriod.length} de {totalCuts} pago(s)
-          </p>
+          <div className="text-[11px] text-zinc-400 space-y-0.5">
+            <p>
+              Bruto: <strong className="text-zinc-200">{formatPriceBRL(collectedRevenueCents)}</strong> ({paidInPeriod.length}/{totalCuts})
+            </p>
+            <p className={totalFeesCents > 0 ? "text-rose-400 font-semibold" : "text-zinc-500"}>
+              Taxas: -{formatPriceBRL(totalFeesCents)}
+            </p>
+          </div>
         </div>
 
         <div

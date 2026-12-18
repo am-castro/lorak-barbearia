@@ -43,6 +43,10 @@ import {
   minutesToTime,
   timeToMinutes,
 } from "@/lib/schedule";
+import {
+  DEFAULT_PAYMENT_METHODS,
+  type PaymentMethodConfig,
+} from "@/config/barbershop";
 import { parseWhatsAppBookingMessage } from "@/lib/whatsapp-booking";
 
 interface AdminAgendaTabProps {
@@ -63,6 +67,13 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [templates, setTemplates] = useState<MessageTemplatesConfig>({
     ...DEFAULT_MESSAGE_TEMPLATES,
   });
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodConfig[]>(
+    DEFAULT_PAYMENT_METHODS
+  );
+  const [payModalTarget, setPayModalTarget] = useState<AppointmentRecord | null>(
+    null
+  );
+  const [savingPayment, setSavingPayment] = useState(false);
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [barbers, setBarbers] = useState<BarberProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -129,6 +140,9 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
             ...DEFAULT_MESSAGE_TEMPLATES,
             ...setData.settings.messageTemplates,
           });
+        }
+        if (Array.isArray(setData?.settings?.paymentMethods)) {
+          setPaymentMethods(setData.settings.paymentMethods);
         }
       }
 
@@ -358,21 +372,57 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   }
 
   async function handleTogglePaid(appt: AppointmentRecord) {
-    const nextPaid = !Boolean(appt.paid);
+    if (!appt.paid) {
+      // Abre sheet rápido permitindo escolher método de pagamento OU apenas marcar pago (0% taxa)
+      setPayModalTarget(appt);
+      return;
+    }
+
+    // Se já está pago, desmarca pago
     try {
       const headers = await getAuthHeaders();
       const res = await fetch(`/api/admin/appointments/${appt.id}`, {
         method: "PATCH",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ paid: nextPaid }),
+        body: JSON.stringify({ paid: false }),
       });
       if (res.ok) {
+        const data = await res.json();
         setAppointments((prev) =>
-          prev.map((a) => (a.id === appt.id ? { ...a, paid: nextPaid } : a))
+          prev.map((a) => (a.id === appt.id ? data.appointment : a))
         );
       }
     } catch {
       // ignore
+    }
+  }
+
+  async function confirmMarkAsPaid(
+    appt: AppointmentRecord,
+    method?: PaymentMethodConfig
+  ) {
+    setSavingPayment(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/admin/appointments/${appt.id}`, {
+        method: "PATCH",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paid: true,
+          paymentMethodId: method?.id ?? "",
+          paymentMethodName: method?.name ?? "",
+          feePercent: method?.feePercent ?? 0,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAppointments((prev) =>
+          prev.map((a) => (a.id === appt.id ? data.appointment : a))
+        );
+        setPayModalTarget(null);
+      }
+    } finally {
+      setSavingPayment(false);
     }
   }
 
@@ -625,7 +675,15 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                           }`}
                         >
                           <DollarSign className="w-3 h-3" />
-                          {appt.paid ? "Pago" : "A pagar"}
+                          {appt.paid
+                            ? appt.paymentMethodName
+                              ? `Pago • ${appt.paymentMethodName}${
+                                  (appt.feePercent ?? 0) > 0
+                                    ? ` (-${String(appt.feePercent).replace(".", ",")}%)`
+                                    : ""
+                                }`
+                              : "Pago"
+                            : "A pagar"}
                         </span>
                       )}
                     </div>
@@ -1074,6 +1132,86 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                 {submitting ? "Salvando..." : "Salvar e Bloquear Horário no Site"}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CONFIRMAR PAGAMENTO (OPÇÃO 0% OU MÉTODO CADASTRADO) */}
+      {payModalTarget && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-lg uppercase text-white">
+                  Confirmar Pagamento
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  {payModalTarget.customerName} •{" "}
+                  <strong className="text-orange-400">
+                    {formatPriceBRL(payModalTarget.priceCents)}
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayModalTarget(null)}
+                className="text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Opção rápida sem escolher forma (0% de taxa) */}
+            <button
+              type="button"
+              disabled={savingPayment}
+              onClick={() => confirmMarkAsPaid(payModalTarget)}
+              className="w-full rounded-xl bg-emerald-500 py-3 px-4 text-sm font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50 transition cursor-pointer"
+            >
+              {savingPayment
+                ? "Salvando..."
+                : "Apenas Marcar como Pago (0% taxa)"}
+            </button>
+
+            {paymentMethods.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                  Ou escolha a forma de pagamento (opcional)
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {paymentMethods.map((pm) => {
+                    const feeCents = Math.round(
+                      (payModalTarget.priceCents || 0) * (pm.feePercent / 100)
+                    );
+                    const netCents = Math.max(
+                      0,
+                      (payModalTarget.priceCents || 0) - feeCents
+                    );
+                    return (
+                      <button
+                        key={pm.id}
+                        type="button"
+                        disabled={savingPayment}
+                        onClick={() => confirmMarkAsPaid(payModalTarget, pm)}
+                        className="text-left rounded-xl border border-zinc-800 bg-zinc-900/80 p-3 hover:border-orange-500/60 transition cursor-pointer space-y-0.5"
+                      >
+                        <p className="text-xs font-bold text-white truncate">
+                          {pm.name}
+                        </p>
+                        <p className="text-[11px] text-orange-400 font-semibold">
+                          Taxa: {pm.feePercent.toString().replace(".", ",")}%
+                        </p>
+                        {payModalTarget.priceCents > 0 && (
+                          <p className="text-[10px] text-emerald-400">
+                            Líquido: {formatPriceBRL(netCents)}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

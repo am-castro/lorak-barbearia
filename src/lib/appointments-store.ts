@@ -43,6 +43,11 @@ export interface AppointmentRecord {
   status: AppointmentStatus;
   paid?: boolean;
   paidAt?: string;
+  paymentMethodId?: string;
+  paymentMethodName?: string;
+  feePercent?: number;
+  feeCents?: number;
+  netCents?: number;
   rejectionReason?: string;
   createdAt: string;
   cancelledAt?: string;
@@ -66,6 +71,9 @@ export interface AdminUpdateAppointmentInput {
   durationMinutes?: number;
   status?: AppointmentStatus;
   paid?: boolean;
+  paymentMethodId?: string;
+  paymentMethodName?: string;
+  feePercent?: number;
   notes?: string;
   rejectionReason?: string;
 }
@@ -394,7 +402,52 @@ export async function adminUpdateAppointment(
   const nextPaid =
     typeof updates.paid === "boolean" ? updates.paid : Boolean(existing.paid);
 
-  const { paidAt: existingPaidAt, ...restExisting } = existing;
+  const {
+    paidAt: existingPaidAt,
+    paymentMethodId: existingPmId,
+    paymentMethodName: existingPmName,
+    feePercent: existingFeePct,
+    feeCents: existingFeeCents,
+    netCents: existingNetCents,
+    ...restExisting
+  } = existing;
+
+  let paidFields: Partial<AppointmentRecord> = {};
+  if (nextPaid) {
+    const hasIncomingPaymentMeta =
+      updates.paid === true ||
+      updates.feePercent !== undefined ||
+      updates.paymentMethodName !== undefined;
+    const rawFee = hasIncomingPaymentMeta
+      ? Number(updates.feePercent ?? 0)
+      : Number(existingFeePct ?? 0);
+    const feePercent =
+      Number.isFinite(rawFee) && rawFee >= 0 && rawFee <= 100
+        ? Math.round(rawFee * 10000) / 10000
+        : 0;
+    const feeCents = hasIncomingPaymentMeta
+      ? Math.round((existing.priceCents || 0) * (feePercent / 100))
+      : existingFeeCents ?? Math.round((existing.priceCents || 0) * (feePercent / 100));
+    const netCents = hasIncomingPaymentMeta
+      ? Math.max(0, (existing.priceCents || 0) - feeCents)
+      : existingNetCents ?? Math.max(0, (existing.priceCents || 0) - feeCents);
+
+    const pmId = hasIncomingPaymentMeta
+      ? (updates.paymentMethodId ?? "").trim()
+      : existingPmId ?? "";
+    const pmName = hasIncomingPaymentMeta
+      ? (updates.paymentMethodName ?? "").trim()
+      : existingPmName ?? "";
+
+    paidFields = {
+      paidAt: existingPaidAt ?? new Date().toISOString(),
+      ...(pmId ? { paymentMethodId: pmId } : {}),
+      ...(pmName ? { paymentMethodName: pmName } : {}),
+      feePercent,
+      feeCents,
+      netCents,
+    };
+  }
 
   const updated: AppointmentRecord = {
     ...restExisting,
@@ -404,9 +457,7 @@ export async function adminUpdateAppointment(
     durationMinutes: nextDuration,
     status: nextStatus,
     paid: nextPaid,
-    ...(nextPaid
-      ? { paidAt: existingPaidAt ?? new Date().toISOString() }
-      : {}),
+    ...paidFields,
     notes: nextNotes,
     ...(nextRejectionReason ? { rejectionReason: nextRejectionReason } : {}),
     ...(nextStatus === "cancelled" || nextStatus === "rejected"
