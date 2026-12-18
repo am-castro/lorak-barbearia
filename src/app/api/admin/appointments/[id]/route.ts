@@ -17,6 +17,10 @@ export async function PATCH(
     const appointment = await adminUpdateAppointment(id, {
       date: body.date ? String(body.date) : undefined,
       startTime: body.startTime ? String(body.startTime) : undefined,
+      durationMinutes:
+        body.durationMinutes !== undefined
+          ? Number(body.durationMinutes)
+          : undefined,
       status: validStatuses.includes(body.status) ? body.status : undefined,
       notes: typeof body.notes === "string" ? body.notes : undefined,
       rejectionReason:

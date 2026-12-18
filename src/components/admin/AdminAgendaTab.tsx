@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ClipboardPaste,
   Clock,
+  GitMerge,
   Loader2,
   MessageCircle,
   Plus,
@@ -35,7 +36,12 @@ import {
   isValidBrazilianPhone,
   normalizePhone,
 } from "@/lib/phone";
-import { formatDateBR, getFortalezaNow } from "@/lib/schedule";
+import {
+  formatDateBR,
+  getFortalezaNow,
+  minutesToTime,
+  timeToMinutes,
+} from "@/lib/schedule";
 import { parseWhatsAppBookingMessage } from "@/lib/whatsapp-booking";
 
 interface AdminAgendaTabProps {
@@ -82,10 +88,12 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
 
-  // Remarcar modal
+  // Remarcar / alterar duração modal
   const [rescheduleTarget, setRescheduleTarget] = useState<AppointmentRecord | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState("");
   const [rescheduleTime, setRescheduleTime] = useState("");
+  const [rescheduleDuration, setRescheduleDuration] = useState<number>(30);
+  const [mergingId, setMergingId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -355,6 +363,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         body: JSON.stringify({
           date: rescheduleDate,
           startTime: rescheduleTime,
+          durationMinutes: rescheduleDuration,
           status: "confirmed",
         }),
       });
@@ -364,6 +373,75 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
       }
     } catch {
       // ignore
+    }
+  }
+
+  // Detecta se existe um horário seguido do mesmo cliente no mesmo dia (sugestão opcional para unir/estender)
+  const consecutiveNextById = useMemo(() => {
+    const map = new Map<string, AppointmentRecord>();
+    const confirmed = appointments.filter((a) => a.status === "confirmed");
+
+    for (const a of confirmed) {
+      const aStart = timeToMinutes(a.startTime);
+      const aEnd = timeToMinutes(a.endTime);
+
+      const nextCandidates = confirmed
+        .filter((b) => {
+          if (b.id === a.id || b.date !== a.date) return false;
+          const samePhone = a.phone && b.phone && a.phone === b.phone;
+          const sameName =
+            normalizeMatch(a.customerName) === normalizeMatch(b.customerName);
+          if (!samePhone && !sameName) return false;
+
+          const bStart = timeToMinutes(b.startTime);
+          // Horário seguido: começa após a.startTime e até 30 min depois de a.endTime
+          return bStart >= aStart && bStart <= aEnd + 30 && (bStart > aStart || b.id > a.id);
+        })
+        .sort((x, y) => timeToMinutes(x.startTime) - timeToMinutes(y.startTime));
+
+      if (nextCandidates.length > 0) {
+        map.set(a.id, nextCandidates[0]);
+      }
+    }
+
+    return map;
+  }, [appointments]);
+
+  async function handleMergeConsecutive(
+    first: AppointmentRecord,
+    second: AppointmentRecord
+  ) {
+    const startMin = timeToMinutes(first.startTime);
+    const secondEndMin = timeToMinutes(second.endTime);
+    const mergedEndMin = Math.max(
+      secondEndMin,
+      timeToMinutes(first.endTime) + second.durationMinutes
+    );
+    const newDuration = Math.min(480, Math.max(15, mergedEndMin - startMin));
+    const newEndTime = minutesToTime(startMin + newDuration);
+
+    const ok = confirm(
+      `Estender o horário de ${first.customerName} (${first.startTime} → ${newEndTime}, ${newDuration} min) e remover o agendamento seguido das ${second.startTime}?`
+    );
+    if (!ok) return;
+
+    setMergingId(first.id);
+    try {
+      const headers = await getAuthHeaders();
+      const patchRes = await fetch(`/api/admin/appointments/${first.id}`, {
+        method: "PATCH",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ durationMinutes: newDuration }),
+      });
+      if (patchRes.ok) {
+        await fetch(`/api/admin/appointments/${second.id}`, {
+          method: "DELETE",
+          headers,
+        });
+        await loadData();
+      }
+    } finally {
+      setMergingId(null);
     }
   }
 
@@ -520,7 +598,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                   </span>
                   <span className="inline-flex items-center gap-1.5 font-semibold text-white">
                     <Clock className="w-3.5 h-3.5 text-orange-500" />
-                    {appt.startTime} - {appt.endTime}
+                    {appt.startTime} - {appt.endTime} ({appt.durationMinutes}m)
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-zinc-400">
                     <User className="w-3.5 h-3.5 text-orange-500" />
@@ -533,6 +611,38 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                     Obs: {appt.notes}
                   </p>
                 )}
+
+                {/* Botão opcional quando o mesmo cliente tem 2 horários seguidos no mesmo dia */}
+                {(() => {
+                  const nextAppt = consecutiveNextById.get(appt.id);
+                  if (!nextAppt) return null;
+                  const startMin = timeToMinutes(appt.startTime);
+                  const mergedEnd = minutesToTime(
+                    Math.max(
+                      timeToMinutes(nextAppt.endTime),
+                      timeToMinutes(appt.endTime) + nextAppt.durationMinutes
+                    )
+                  );
+                  return (
+                    <div className="rounded-xl border border-orange-500/35 bg-orange-500/10 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 animate-fade-in-up">
+                      <p className="text-[11px] text-orange-200">
+                        Horário seguido detectado para{" "}
+                        <strong>{appt.customerName}</strong> ({nextAppt.startTime} – {nextAppt.endTime}).
+                      </p>
+                      <button
+                        type="button"
+                        disabled={mergingId === appt.id}
+                        onClick={() => handleMergeConsecutive(appt, nextAppt)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-orange-400 disabled:opacity-50 shrink-0 cursor-pointer"
+                      >
+                        <GitMerge className="w-3.5 h-3.5" />
+                        {mergingId === appt.id
+                          ? "Unindo..."
+                          : `Estender até ${mergedEnd} e remover ${nextAppt.startTime}`}
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <a
@@ -562,10 +672,11 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       setRescheduleTarget(appt);
                       setRescheduleDate(appt.date);
                       setRescheduleTime(appt.startTime);
+                      setRescheduleDuration(appt.durationMinutes || 30);
                     }}
                     className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-orange-500/50 cursor-pointer"
                   >
-                    Remarcar
+                    Remarcar / Tempo
                   </button>
                   <button
                     type="button"
@@ -826,32 +937,99 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         </div>
       )}
 
-      {/* MODAL REMARCAR */}
+      {/* MODAL REMARCAR / ALTERAR DURAÇÃO */}
       {rescheduleTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
           <form
             onSubmit={handleSaveReschedule}
             className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-4"
           >
-            <h3 className="font-display text-lg uppercase text-white">
-              Remarcar — {rescheduleTarget.customerName}
-            </h3>
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                type="date"
-                required
-                value={rescheduleDate}
-                onChange={(e) => setRescheduleDate(e.target.value)}
-                className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
-              />
-              <input
-                type="time"
-                required
-                value={rescheduleTime}
-                onChange={(e) => setRescheduleTime(e.target.value)}
-                className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
-              />
+            <div>
+              <h3 className="font-display text-lg uppercase text-white">
+                Editar Horário &amp; Tempo
+              </h3>
+              <p className="text-xs text-zinc-400">
+                {rescheduleTarget.customerName} • {rescheduleTarget.serviceName}
+              </p>
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] text-zinc-400">Data</label>
+                <input
+                  type="date"
+                  required
+                  value={rescheduleDate}
+                  onChange={(e) => setRescheduleDate(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] text-zinc-400">Início</label>
+                <input
+                  type="time"
+                  required
+                  value={rescheduleTime}
+                  onChange={(e) => setRescheduleTime(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <label className="text-zinc-300 font-medium">
+                  Duração (minutos)
+                </label>
+                {rescheduleTime && (
+                  <span className="text-orange-400 font-bold">
+                    Termina às{" "}
+                    {minutesToTime(
+                      timeToMinutes(rescheduleTime) + rescheduleDuration
+                    )}
+                  </span>
+                )}
+              </div>
+              <input
+                type="number"
+                min={10}
+                max={480}
+                step={5}
+                required
+                value={rescheduleDuration}
+                onChange={(e) =>
+                  setRescheduleDuration(
+                    Math.min(480, Math.max(10, Number(e.target.value) || 30))
+                  )
+                }
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {[30, 45, 60, 90, 120].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setRescheduleDuration(m)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                      rescheduleDuration === m
+                        ? "bg-orange-500 text-zinc-950 border-orange-500"
+                        : "bg-zinc-900 text-zinc-300 border-zinc-800"
+                    }`}
+                  >
+                    {m}m
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRescheduleDuration((d) => Math.min(480, d + 30))
+                  }
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-orange-500/40 bg-orange-500/15 text-orange-300 cursor-pointer"
+                >
+                  +30m
+                </button>
+              </div>
+            </div>
+
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -864,7 +1042,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                 type="submit"
                 className="rounded-xl bg-orange-500 px-4 py-2 text-xs font-bold text-zinc-950 cursor-pointer"
               >
-                Salvar novo horário
+                Salvar alterações
               </button>
             </div>
           </form>

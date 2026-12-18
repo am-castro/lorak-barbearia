@@ -59,6 +59,7 @@ export interface CreateAppointmentInput {
 export interface AdminUpdateAppointmentInput {
   date?: string;
   startTime?: string;
+  durationMinutes?: number;
   status?: AppointmentStatus;
   notes?: string;
   rejectionReason?: string;
@@ -337,8 +338,15 @@ export async function adminUpdateAppointment(
     updates.startTime && /^\d{2}:\d{2}$/.test(updates.startTime)
       ? updates.startTime
       : existing.startTime;
+  const nextDuration =
+    typeof updates.durationMinutes === "number" &&
+    Number.isFinite(updates.durationMinutes) &&
+    updates.durationMinutes >= 10 &&
+    updates.durationMinutes <= 480
+      ? Math.round(updates.durationMinutes)
+      : existing.durationMinutes;
   const nextEndTime = minutesToTime(
-    timeToMinutes(nextStartTime) + existing.durationMinutes
+    timeToMinutes(nextStartTime) + nextDuration
   );
   const allowedStatuses: AppointmentStatus[] = [
     "pending",
@@ -364,6 +372,7 @@ export async function adminUpdateAppointment(
     date: nextDate,
     startTime: nextStartTime,
     endTime: nextEndTime,
+    durationMinutes: nextDuration,
     status: nextStatus,
     notes: nextNotes,
     ...(nextRejectionReason ? { rejectionReason: nextRejectionReason } : {}),
