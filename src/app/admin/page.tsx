@@ -32,6 +32,12 @@ import { AdminCustomersTab } from "@/components/admin/AdminCustomersTab";
 import { AdminCatalogTab } from "@/components/admin/AdminCatalogTab";
 import { AdminGalleryTab } from "@/components/admin/AdminGalleryTab";
 import { AdminAccessTab } from "@/components/admin/AdminAccessTab";
+import { ChangelogModal } from "@/components/admin/ChangelogModal";
+import {
+  APP_VERSION,
+  getUnseenChangelog,
+  type ChangelogEntry,
+} from "@/config/changelog";
 
 type AdminTabKey = "dashboard" | "agenda" | "customers" | "catalog" | "gallery" | "access";
 
@@ -45,6 +51,37 @@ export default function AdminPage() {
 
   const [activeTab, setActiveTab] = useState<AdminTabKey>("dashboard");
   const [showIosTip, setShowIosTip] = useState(false);
+  const [unseenChangelog, setUnseenChangelog] = useState<ChangelogEntry[]>([]);
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
+
+  useEffect(() => {
+    if (!authorized || !firebaseUser?.email) return;
+    try {
+      const storageKey = `lorak_seen_version_${firebaseUser.email.toLowerCase()}`;
+      const lastSeen = localStorage.getItem(storageKey);
+      const unseen = getUnseenChangelog(lastSeen);
+      if (unseen.length > 0) {
+        setUnseenChangelog(unseen);
+        setShowWhatsNew(true);
+      }
+    } catch {
+      // ignore
+    }
+  }, [authorized, firebaseUser?.email]);
+
+  function handleDismissWhatsNew() {
+    setShowWhatsNew(false);
+    if (firebaseUser?.email) {
+      try {
+        localStorage.setItem(
+          `lorak_seen_version_${firebaseUser.email.toLowerCase()}`,
+          APP_VERSION
+        );
+      } catch {
+        // ignore
+      }
+    }
+  }
 
   const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
     const auth = await getClientAuth();
@@ -358,6 +395,13 @@ export default function AdminPage() {
           <AdminAccessTab getAuthHeaders={getAuthHeaders} />
         )}
       </main>
+
+      <ChangelogModal
+        open={showWhatsNew}
+        entries={unseenChangelog}
+        isAutoWhatsNew
+        onClose={handleDismissWhatsNew}
+      />
 
       {/* Bottom Navigation estilo app nativo iOS/PWA */}
       <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-zinc-800/90 bg-[#0A0A0D]/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom)]">

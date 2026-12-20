@@ -17,9 +17,12 @@ import {
   MessageCircle,
   Plus,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
+import { APP_VERSION } from "@/config/changelog";
+import { ChangelogModal } from "@/components/admin/ChangelogModal";
 import type { DailyCloudBackupSummary } from "@/lib/backup-store";
 import { createGoogleDriveProvider, getClientAuth } from "@/lib/firebase-client";
 import {
@@ -44,6 +47,7 @@ type ConfigSubTab = "hours" | "backup" | "access";
 
 export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
   const [subTab, setSubTab] = useState<ConfigSubTab>("backup");
+  const [changelogOpen, setChangelogOpen] = useState(false);
 
   const [emails, setEmails] = useState<string[]>([]);
   const [ownerEmails, setOwnerEmails] = useState<string[]>([]);
@@ -402,6 +406,35 @@ export function AdminAccessTab({ getAuthHeaders }: AdminAccessTabProps) {
   return (
     <div className="space-y-4">
       {/* Sub-abas organizadas de Config */}
+      {/* Botão Changelog / Novidades da Versão */}
+      <button
+        type="button"
+        onClick={() => setChangelogOpen(true)}
+        className="w-full rounded-2xl border border-orange-500/35 bg-orange-500/10 px-4 py-3 flex items-center justify-between gap-3 hover:bg-orange-500/15 transition cursor-pointer"
+      >
+        <div className="flex items-center gap-2.5 text-left">
+          <div className="w-8 h-8 rounded-xl bg-orange-500/20 text-orange-400 flex items-center justify-center shrink-0">
+            <Sparkles className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-xs font-bold text-white">
+              Changelog — Novidades e Correções
+            </p>
+            <p className="text-[11px] text-zinc-400">
+              Veja todas as melhorias lançadas por versão
+            </p>
+          </div>
+        </div>
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-orange-500 text-zinc-950 shrink-0">
+          v{APP_VERSION}
+        </span>
+      </button>
+
+      <ChangelogModal
+        open={changelogOpen}
+        onClose={() => setChangelogOpen(false)}
+      />
+
       <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl border border-zinc-800 bg-zinc-950">
         {(
           [
