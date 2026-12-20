@@ -27,15 +27,7 @@ export async function getClientAuth(): Promise<Auth> {
         data?.error || "Configuração do Firebase Auth indisponível."
       );
     }
-    const rawConfig: PublicFirebaseConfig = data.config;
-    const isHttpsProd =
-      typeof window !== "undefined" &&
-      window.location.protocol === "https:" &&
-      !window.location.hostname.includes("localhost");
-    const config: PublicFirebaseConfig = {
-      ...rawConfig,
-      authDomain: isHttpsProd ? window.location.host : rawConfig.authDomain,
-    };
+    const config: PublicFirebaseConfig = data.config;
     const app: FirebaseApp =
       getApps().length > 0 ? getApp() : initializeApp(config);
     cachedAuth = getAuth(app);
