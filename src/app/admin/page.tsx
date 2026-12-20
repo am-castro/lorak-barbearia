@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  type Auth,
   type User as FirebaseUser,
 } from "firebase/auth";
 import {
@@ -39,6 +41,7 @@ export default function AdminPage() {
   const [authorized, setAuthorized] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string>("");
   const [signingIn, setSigningIn] = useState(false);
+  const authRef = useRef<Auth | null>(null);
 
   const [activeTab, setActiveTab] = useState<AdminTabKey>("dashboard");
   const [showIosTip, setShowIosTip] = useState(false);
@@ -91,6 +94,8 @@ export default function AdminPage() {
     getClientAuth()
       .then((auth) => {
         if (!active) return;
+        authRef.current = auth;
+        getRedirectResult(auth).catch(() => {});
         unsub = onAuthStateChanged(auth, async (user) => {
           if (!active) return;
           setFirebaseUser(user);
@@ -115,32 +120,44 @@ export default function AdminPage() {
     };
   }, [verifyAccess]);
 
-  async function handleGoogleLogin() {
+  function handleGoogleLogin() {
+    const auth = authRef.current;
+    if (!auth) {
+      setAuthError("Autenticação carregando. Tente novamente em 1 segundo.");
+      return;
+    }
     setSigningIn(true);
     setAuthError("");
-    try {
-      const auth = await getClientAuth();
-      const provider = createGoogleProvider();
-      try {
-        await signInWithPopup(auth, provider);
-      } catch (popupErr: unknown) {
+    const provider = createGoogleProvider();
+
+    signInWithPopup(auth, provider)
+      .catch((popupErr: unknown) => {
         const code = (popupErr as { code?: string })?.code ?? "";
-        if (
-          code === "auth/popup-blocked" ||
-          code === "auth/operation-not-supported-in-this-environment"
-        ) {
-          await signInWithRedirect(auth, provider);
+        if (code === "auth/popup-closed-by-user") {
           return;
         }
-        throw popupErr;
-      }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Não foi possível fazer login.";
-      setAuthError(msg);
-    } finally {
-      setSigningIn(false);
-    }
+        if (
+          code === "auth/popup-blocked" ||
+          code === "auth/operation-not-supported-in-this-environment" ||
+          code === "auth/cancelled-popup-request"
+        ) {
+          signInWithRedirect(auth, provider).catch((err) => {
+            setAuthError(
+              err instanceof Error ? err.message : "Não foi possível redirecionar."
+            );
+            setSigningIn(false);
+          });
+          return;
+        }
+        setAuthError(
+          popupErr instanceof Error
+            ? popupErr.message
+            : "Não foi possível fazer login."
+        );
+      })
+      .finally(() => {
+        setSigningIn(false);
+      });
   }
 
   async function handleLogout() {
