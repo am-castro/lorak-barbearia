@@ -1,17 +1,22 @@
-<!-- BEGIN:nextjs-agent-rules -->
+---
+description: Dedicated agent rules and architecture constraints for Lorak Barbearia (single-tenant production site).
+---
 
-## This is NOT the Next.js you know
+# Lorak Barbearia — Project Agent Rules
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+You are working on **Lorak Barbearia** (`lorak-barbearia/`), the dedicated production website and PWA admin panel for **Karol's barbershop in Fortaleza/CE**, deployed at **`https://lorak-barbearia.vercel.app`** (GitHub: `am-castro/lorak-barbearia`).
 
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+## Core Identity & Constraints
+- **Name**: Lorak Barbearia (gorilla-themed branding, logo at `public/logo-lorak.jpg`).
+- **Address**: Avenida Heráclito Graça, 718, Centro, Fortaleza - CE, 60140-060, Brasil.
+- **WhatsApp**: `85 99746-4664` (`85997464664`) — NEVER wipe or overwrite `whatsappPhone` during partial settings updates (`saveScheduleSettings` strips `undefined` keys before merging).
+- **Firestore Scope**: Uses **root collections ONLY** (`appointments`, `customers`, `gallery`, `settings/catalog`, `settings/schedule`, `settings/admins`, `backups`). NEVER touch `tenants/*` (reserved for Navalho SaaS).
+- **Admin Auth**: `/admin` is protected by Firebase Google Sign-In (`antoniomarcos.mc36@gmail.com`, `amkingplayer@gmail.com`, plus emails added in `Config -> Acessos`).
+- **Public Site**: `/` (gorilla-themed landing page, read-only Base64 gallery, dynamic services, live open/closed status), `/agendar` (WhatsApp booking + "Meus Agendamentos" lookup by phone + calendar export).
 
-<!-- END:nextjs-agent-rules -->
-
-<!-- BEGIN:nextjs-agent-upgrade -->
-
-## Next.js upgrade reminders
-
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
-
-<!-- END:nextjs-agent-upgrade -->
+## Next.js 16 Guardrails
+- No `export const dynamic = "force-dynamic"` in API routes.
+- Read `new URL(request.url)` before `try` in GET routes.
+- Keep `new Date()` calls inside `useEffect` in Client Components.
+- Never import `fs/promises` or server stores as runtime values in Client Components.
+- Run `npm run build` inside `lorak-barbearia/` before pushing to `origin main`.
