@@ -21,6 +21,9 @@ export async function PATCH(
         body.durationMinutes !== undefined
           ? Number(body.durationMinutes)
           : undefined,
+      serviceIds: Array.isArray(body.serviceIds)
+        ? body.serviceIds.map((s: unknown) => String(s))
+        : undefined,
       status: validStatuses.includes(body.status) ? body.status : undefined,
       paid: typeof body.paid === "boolean" ? body.paid : undefined,
       paymentMethodId:

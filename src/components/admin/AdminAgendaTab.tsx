@@ -105,11 +105,12 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
 
-  // Remarcar / alterar duração modal
+  // Remarcar / alterar serviço e duração modal
   const [rescheduleTarget, setRescheduleTarget] = useState<AppointmentRecord | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState("");
   const [rescheduleTime, setRescheduleTime] = useState("");
   const [rescheduleDuration, setRescheduleDuration] = useState<number>(30);
+  const [rescheduleServiceIds, setRescheduleServiceIds] = useState<string[]>([]);
   const [mergingId, setMergingId] = useState<string | null>(null);
 
   // Modal de Horários Livres (para copiar e enviar no WhatsApp)
@@ -497,6 +498,9 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
           date: rescheduleDate,
           startTime: rescheduleTime,
           durationMinutes: rescheduleDuration,
+          ...(rescheduleServiceIds.length > 0
+            ? { serviceIds: rescheduleServiceIds }
+            : {}),
           status: "confirmed",
         }),
       });
@@ -923,6 +927,16 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       setRescheduleDate(appt.date);
                       setRescheduleTime(appt.startTime);
                       setRescheduleDuration(appt.durationMinutes || 30);
+                      const initialIds =
+                        Array.isArray(appt.serviceIds) && appt.serviceIds.length > 0
+                          ? appt.serviceIds
+                          : appt.serviceId
+                            ? appt.serviceId.split("+").filter(Boolean)
+                            : [];
+                      const validIds = initialIds.filter((sid) =>
+                        services.some((s) => s.id === sid)
+                      );
+                      setRescheduleServiceIds(validIds);
                     }}
                     className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-orange-500/50 cursor-pointer"
                   >
@@ -1530,21 +1544,80 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         </div>
       )}
 
-      {/* MODAL REMARCAR / ALTERAR DURAÇÃO */}
+      {/* MODAL REMARCAR / ALTERAR SERVIÇO E DURAÇÃO */}
       {rescheduleTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 overflow-y-auto">
           <form
             onSubmit={handleSaveReschedule}
-            className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-4"
+            className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-4 my-auto max-h-[90vh] overflow-y-auto"
           >
             <div>
               <h3 className="font-display text-lg uppercase text-white">
-                Editar Horário &amp; Tempo
+                Editar Serviço, Horário &amp; Tempo
               </h3>
               <p className="text-xs text-zinc-400">
-                {rescheduleTarget.customerName} • {rescheduleTarget.serviceName}
+                {rescheduleTarget.customerName} • Atual:{" "}
+                <strong className="text-zinc-200">
+                  {rescheduleTarget.serviceName}
+                </strong>
               </p>
             </div>
+
+            {services.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <label className="text-zinc-300 font-medium">
+                    Serviço(s) realizado(s)
+                  </label>
+                  {rescheduleServiceIds.length > 0 && (
+                    <span className="text-orange-400 font-bold">
+                      Total:{" "}
+                      {formatPriceBRL(
+                        rescheduleServiceIds.reduce((sum, sid) => {
+                          const found = services.find((s) => s.id === sid);
+                          return sum + (found?.priceCents || 0);
+                        }, 0)
+                      )}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto pr-1">
+                  {services.map((svc) => {
+                    const selected = rescheduleServiceIds.includes(svc.id);
+                    return (
+                      <button
+                        key={svc.id}
+                        type="button"
+                        onClick={() =>
+                          setRescheduleServiceIds((prev) =>
+                            prev.includes(svc.id)
+                              ? prev.length > 1
+                                ? prev.filter((id) => id !== svc.id)
+                                : prev
+                              : [...prev, svc.id]
+                          )
+                        }
+                        className={`text-left rounded-xl border px-3 py-2 text-xs transition cursor-pointer flex items-center justify-between gap-2 ${
+                          selected
+                            ? "border-orange-500 bg-orange-500/15 text-white font-semibold"
+                            : "border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700"
+                        }`}
+                      >
+                        <span className="truncate">{svc.name}</span>
+                        <span className="text-[11px] text-orange-400 font-bold shrink-0">
+                          {formatPriceBRL(svc.priceCents)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {rescheduleTarget.paid && (
+                  <p className="text-[11px] text-emerald-400">
+                    Já está pago — ao alterar o serviço, o valor bruto, taxa e líquido serão recalculados automaticamente.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-[11px] text-zinc-400">Data</label>
