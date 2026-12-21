@@ -107,6 +107,30 @@ export default function AdminPage() {
     return { Authorization: `Bearer ${token}` };
   }, []);
 
+  useEffect(() => {
+    if (!authorized) return;
+    const labels: Record<AdminTabKey, string> = {
+      dashboard: "Painel (Início)",
+      agenda: "Agenda",
+      customers: "Clientes",
+      inventory: "Estoque",
+      finance: "Financeiro",
+      access: "Configurações",
+    };
+    getAuthHeaders()
+      .then((headers) =>
+        fetch("/api/admin/analytics", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            screenKey: activeTab,
+            label: labels[activeTab],
+          }),
+        })
+      )
+      .catch(() => {});
+  }, [authorized, activeTab, getAuthHeaders]);
+
   const verifyAccess = useCallback(async (user: FirebaseUser) => {
     setAuthError("");
     try {
@@ -355,30 +379,6 @@ export default function AdminPage() {
     finance: "Financeiro & Gastos",
     access: "Configurações",
   };
-
-  useEffect(() => {
-    if (!authorized) return;
-    const labels: Record<AdminTabKey, string> = {
-      dashboard: "Painel (Início)",
-      agenda: "Agenda",
-      customers: "Clientes",
-      inventory: "Estoque",
-      finance: "Financeiro",
-      access: "Configurações",
-    };
-    getAuthHeaders()
-      .then((headers) =>
-        fetch("/api/admin/analytics", {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            screenKey: activeTab,
-            label: labels[activeTab],
-          }),
-        })
-      )
-      .catch(() => {});
-  }, [authorized, activeTab, getAuthHeaders]);
 
   return (
     <div className="min-h-screen flex flex-col pb-24">

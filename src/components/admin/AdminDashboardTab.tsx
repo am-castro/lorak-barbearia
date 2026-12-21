@@ -561,18 +561,6 @@ export function AdminDashboardTab({
     }
   }
 
-  if (loading) {
-    return (
-      <div className="py-16 flex flex-col items-center justify-center gap-3 text-sm text-zinc-400">
-        <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
-        <span>Montando indicadores da barbearia...</span>
-      </div>
-    );
-  }
-
-  const maxServiceCount = topServices[0]?.count || 1;
-  const champion = loyalClients[0];
-
   const dueRecurringExpenses = useMemo(() => {
     if (!todayIso) return [];
     const [ty, tm, td] = todayIso.split("-").map(Number);
@@ -591,6 +579,18 @@ export function AdminDashboardTab({
       return tm === dueMonth && td >= dueDay - 5;
     });
   }, [expenses, todayIso]);
+
+  if (loading) {
+    return (
+      <div className="py-16 flex flex-col items-center justify-center gap-3 text-sm text-zinc-400">
+        <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
+        <span>Montando indicadores da barbearia...</span>
+      </div>
+    );
+  }
+
+  const maxServiceCount = topServices[0]?.count || 1;
+  const champion = loyalClients[0];
 
   return (
     <div key={`${period}-${startDate}-${endDate}`} className="space-y-5">
