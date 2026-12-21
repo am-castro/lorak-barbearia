@@ -53,15 +53,21 @@ export type ConfigSubTab =
   | "usage"
   | "backup";
 
+const DEV_ANALYTICS_EMAIL = "antoniomarcos.mc36@gmail.com";
+
 interface AdminAccessTabProps {
   getAuthHeaders: () => Promise<Record<string, string>>;
   initialSubTab?: ConfigSubTab;
+  currentUserEmail?: string;
 }
 
 export function AdminAccessTab({
   getAuthHeaders,
   initialSubTab = "access",
+  currentUserEmail = "",
 }: AdminAccessTabProps) {
+  const isDevAnalyticsUser =
+    currentUserEmail.trim().toLowerCase() === DEV_ANALYTICS_EMAIL;
   const [subTab, setSubTab] = useState<ConfigSubTab>(initialSubTab);
   const [changelogOpen, setChangelogOpen] = useState(false);
 
@@ -70,6 +76,7 @@ export function AdminAccessTab({
   }, [initialSubTab]);
 
   useEffect(() => {
+    if (isDevAnalyticsUser) return;
     const labels: Record<ConfigSubTab, string> = {
       access: "Config • Ajustes",
       hours: "Config • Horários",
@@ -90,7 +97,7 @@ export function AdminAccessTab({
         })
       )
       .catch(() => {});
-  }, [subTab, getAuthHeaders]);
+  }, [subTab, isDevAnalyticsUser, getAuthHeaders]);
 
   const [inactiveAlertMonths, setInactiveAlertMonths] = useState<number>(2);
   const [savingInactiveMonths, setSavingInactiveMonths] = useState(false);
@@ -512,7 +519,9 @@ export function AdminAccessTab({
             ["hours", "Horários", Clock],
             ["catalog", "Catálogo", Scissors],
             ["gallery", "Fotos", ImageIcon],
-            ["usage", "Uso", Activity],
+            ...(isDevAnalyticsUser
+              ? ([["usage", "Uso", Activity]] as const)
+              : []),
             ["backup", "Backups", HardDrive],
           ] as const
         ).map(([key, label, Icon]) => (
@@ -538,7 +547,7 @@ export function AdminAccessTab({
         <AdminCatalogTab getAuthHeaders={getAuthHeaders} />
       ) : subTab === "gallery" ? (
         <AdminGalleryTab getAuthHeaders={getAuthHeaders} />
-      ) : subTab === "usage" ? (
+      ) : subTab === "usage" && isDevAnalyticsUser ? (
         <AdminUsageTab getAuthHeaders={getAuthHeaders} />
       ) : loading ? (
         <div className="py-12 flex justify-center">

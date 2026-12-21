@@ -6,11 +6,16 @@ import {
   trackScreenUsage,
 } from "@/lib/usage-analytics-store";
 
+const DEV_ANALYTICS_EMAIL = "antoniomarcos.mc36@gmail.com";
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   void searchParams;
   try {
-    await verifyAdminRequest(request);
+    const user = await verifyAdminRequest(request);
+    if (user.email.toLowerCase() !== DEV_ANALYTICS_EMAIL) {
+      return NextResponse.json({ error: "Acesso restrito." }, { status: 403 });
+    }
     const screens = await getUsageAnalytics();
     return NextResponse.json({ screens });
   } catch (err) {
@@ -26,7 +31,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await verifyAdminRequest(request);
+    const user = await verifyAdminRequest(request);
+    if (user.email.toLowerCase() === DEV_ANALYTICS_EMAIL) {
+      return NextResponse.json({ ok: true, ignored: true });
+    }
     const body = (await request.json()) as { screenKey?: string; label?: string };
     await trackScreenUsage(
       String(body.screenKey ?? ""),
@@ -43,7 +51,10 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    await verifyAdminRequest(request);
+    const user = await verifyAdminRequest(request);
+    if (user.email.toLowerCase() !== DEV_ANALYTICS_EMAIL) {
+      return NextResponse.json({ error: "Acesso restrito." }, { status: 403 });
+    }
     await resetUsageAnalytics();
     return NextResponse.json({ ok: true });
   } catch (err) {

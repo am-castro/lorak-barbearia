@@ -109,6 +109,11 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (!authorized) return;
+    if (
+      firebaseUser?.email?.toLowerCase() === "antoniomarcos.mc36@gmail.com"
+    ) {
+      return;
+    }
     const labels: Record<AdminTabKey, string> = {
       dashboard: "Painel (Início)",
       agenda: "Agenda",
@@ -466,6 +471,7 @@ export default function AdminPage() {
           <AdminAccessTab
             getAuthHeaders={getAuthHeaders}
             initialSubTab={configSubTab}
+            currentUserEmail={firebaseUser?.email ?? ""}
           />
         )}
       </main>
