@@ -113,6 +113,48 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [rescheduleServiceIds, setRescheduleServiceIds] = useState<string[]>([]);
   const [mergingId, setMergingId] = useState<string | null>(null);
 
+  // Horários disponíveis dinâmicos para o modal Cadastrar Horário
+  const [modalSlots, setModalSlots] = useState<string[]>([]);
+  const [loadingModalSlots, setLoadingModalSlots] = useState(false);
+  const [modalDayClosed, setModalDayClosed] = useState(false);
+
+  useEffect(() => {
+    if (!createOpen || !date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    let cancelled = false;
+    setLoadingModalSlots(true);
+    const serviceId = selectedServiceIds[0] || services[0]?.id || "geral";
+    const resolvedBarber = barberId || barbers[0]?.id || "any";
+    fetch(
+      `/api/availability?date=${encodeURIComponent(date)}&serviceId=${encodeURIComponent(serviceId)}&barberId=${encodeURIComponent(resolvedBarber)}`,
+      { cache: "no-store" }
+    )
+      .then((r) => r.json())
+      .then((d) => {
+        if (cancelled) return;
+        if (d.closed) {
+          setModalDayClosed(true);
+          setModalSlots([]);
+          return;
+        }
+        setModalDayClosed(false);
+        const free = Array.isArray(d.slots)
+          ? d.slots
+              .filter((s: { available?: boolean }) => Boolean(s.available))
+              .map((s: { time: string }) => s.time)
+          : [];
+        setModalSlots(free);
+      })
+      .catch(() => {
+        if (!cancelled) setModalSlots([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingModalSlots(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [createOpen, date, selectedServiceIds, barberId, services, barbers]);
+
   // Modal de Horários Livres (para copiar e enviar no WhatsApp)
   const [freeSlotsOpen, setFreeSlotsOpen] = useState(false);
   const [freeSlotsDate, setFreeSlotsDate] = useState("");
@@ -1211,29 +1253,18 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                 )
               )}
 
-              <div className="space-y-2">
-                <div className="grid grid-cols-3 gap-2.5">
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
                   <div className="space-y-1">
                     <label className="text-xs text-zinc-300">Data *</label>
                     <input
                       type="date"
                       required
                       value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-white focus:border-orange-500 focus:outline-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs text-zinc-300">Início *</label>
-                    <input
-                      type="time"
-                      required
-                      value={startTime}
                       onChange={(e) => {
-                        setStartTime(e.target.value);
-                        setEndTime(
-                          computeDefaultEndTime(e.target.value, selectedServiceIds)
-                        );
+                        setDate(e.target.value);
+                        setStartTime("");
+                        setEndTime("");
                       }}
                       className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-white focus:border-orange-500 focus:outline-none"
                     />
@@ -1248,6 +1279,53 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-white focus:border-orange-500 focus:outline-none"
                     />
                   </div>
+                </div>
+
+                {/* Seleção apenas de horários disponíveis */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs text-zinc-300">
+                      Horário de Início (apenas disponíveis) *
+                    </label>
+                    {loadingModalSlots && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-400" />
+                    )}
+                  </div>
+
+                  {modalDayClosed ? (
+                    <div className="rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                      Barbearia fechada ou bloqueada nesta data.
+                    </div>
+                  ) : !loadingModalSlots && modalSlots.length === 0 ? (
+                    <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                      Nenhum horário disponível nesta data.
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-1 rounded-xl border border-zinc-800/80 bg-zinc-900/50">
+                      {modalSlots.map((slot) => {
+                        const active = startTime === slot;
+                        return (
+                          <button
+                            key={slot}
+                            type="button"
+                            onClick={() => {
+                              setStartTime(slot);
+                              setEndTime(
+                                computeDefaultEndTime(slot, selectedServiceIds)
+                              );
+                            }}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                              active
+                                ? "bg-orange-500 text-zinc-950 border-orange-500"
+                                : "bg-zinc-950 text-zinc-200 border-zinc-800 hover:border-orange-500/50"
+                            }`}
+                          >
+                            {slot}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {startTime && (

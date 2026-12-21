@@ -34,6 +34,7 @@ export interface ScheduleOverrides {
   openingHours?: DaySchedule[];
   slotIntervalMinutes?: number;
   blockedDates?: string[];
+  dateOverrides?: Record<string, { open: string; close: string }>;
 }
 
 export function timeToMinutes(hhmm: string): number {
@@ -111,6 +112,10 @@ export function getScheduleForDate(
   );
   if (overrides?.blockedDates?.includes(dateStr)) {
     return { ...schedule, open: null, close: null };
+  }
+  const special = overrides?.dateOverrides?.[dateStr];
+  if (special && special.open && special.close && special.open < special.close) {
+    return { ...schedule, open: special.open, close: special.close };
   }
   return schedule;
 }

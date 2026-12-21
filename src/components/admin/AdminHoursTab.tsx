@@ -16,6 +16,9 @@ export function AdminHoursTab({ getAuthHeaders }: AdminHoursTabProps) {
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
   const [newBlockedDate, setNewBlockedDate] = useState("");
+  const [specialDate, setSpecialDate] = useState("");
+  const [specialOpen, setSpecialOpen] = useState("10:00");
+  const [specialClose, setSpecialClose] = useState("14:00");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -46,6 +49,7 @@ export function AdminHoursTab({ getAuthHeaders }: AdminHoursTabProps) {
           openingHours: settings.openingHours,
           slotIntervalMinutes: settings.slotIntervalMinutes,
           blockedDates: settings.blockedDates,
+          dateOverrides: settings.dateOverrides ?? {},
         }),
       });
       if (res.ok) {
@@ -220,6 +224,93 @@ export function AdminHoursTab({ getAuthHeaders }: AdminHoursTabProps) {
                 </button>
               </span>
             ))}
+          </div>
+        )}
+      </div>
+
+      {/* Horário Especial em Data Específica (Ex: Meio Período) */}
+      <div className="rounded-xl border border-orange-500/30 bg-zinc-950 p-3.5 space-y-3">
+        <div>
+          <p className="text-xs font-semibold text-white">
+            Horário Especial em Data Específica (Ex: Meio Período)
+          </p>
+          <p className="text-[11px] text-zinc-400">
+            Ajuste o expediente de um dia específico sem alterar o restante da semana. Reflete para clientes e para a agenda.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input
+            type="date"
+            value={specialDate}
+            onChange={(e) => setSpecialDate(e.target.value)}
+            className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-white"
+          />
+          <div className="grid grid-cols-2 gap-1.5">
+            <input
+              type="time"
+              value={specialOpen}
+              onChange={(e) => setSpecialOpen(e.target.value)}
+              className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-white"
+              title="Abre às"
+            />
+            <input
+              type="time"
+              value={specialClose}
+              onChange={(e) => setSpecialClose(e.target.value)}
+              className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-white"
+              title="Fecha às"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (
+                specialDate &&
+                specialOpen &&
+                specialClose &&
+                specialOpen < specialClose
+              ) {
+                setSettings({
+                  ...settings,
+                  dateOverrides: {
+                    ...(settings.dateOverrides ?? {}),
+                    [specialDate]: { open: specialOpen, close: specialClose },
+                  },
+                });
+                setSpecialDate("");
+              }
+            }}
+            className="inline-flex items-center justify-center gap-1 rounded-lg bg-orange-500/20 border border-orange-500/40 px-3 py-1.5 text-xs font-bold text-orange-300 hover:bg-orange-500 hover:text-zinc-950 transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Definir Horário
+          </button>
+        </div>
+
+        {Object.keys(settings.dateOverrides ?? {}).length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(settings.dateOverrides ?? {})
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([d, ov]) => (
+                <span
+                  key={d}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500/10 border border-orange-500/35 text-xs text-orange-200"
+                >
+                  <strong>{d.split("-").reverse().join("/")}</strong>:{" "}
+                  {ov.open}–{ov.close}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = { ...(settings.dateOverrides ?? {}) };
+                      delete next[d];
+                      setSettings({ ...settings, dateOverrides: next });
+                    }}
+                    className="text-red-400 hover:text-red-300 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
           </div>
         )}
       </div>

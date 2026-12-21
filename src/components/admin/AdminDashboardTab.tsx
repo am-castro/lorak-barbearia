@@ -45,6 +45,7 @@ import { AdminBarberReportsSection } from "@/components/admin/AdminBarberReports
 interface AdminDashboardTabProps {
   getAuthHeaders: () => Promise<Record<string, string>>;
   onOpenBackups?: () => void;
+  onOpenFinance?: () => void;
 }
 
 type PeriodMode = "day" | "week" | "month" | "year" | "custom";
@@ -84,6 +85,7 @@ const WEEKDAY_FULL_LABELS = [
 export function AdminDashboardTab({
   getAuthHeaders,
   onOpenBackups,
+  onOpenFinance,
 }: AdminDashboardTabProps) {
   const [hasTodayBackup, setHasTodayBackup] = useState<boolean>(true);
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
@@ -571,8 +573,55 @@ export function AdminDashboardTab({
   const maxServiceCount = topServices[0]?.count || 1;
   const champion = loyalClients[0];
 
+  const dueRecurringExpenses = useMemo(() => {
+    if (!todayIso) return [];
+    const [ty, tm, td] = todayIso.split("-").map(Number);
+    return expenses.filter((e) => {
+      if (e.recurrence !== "monthly" && e.recurrence !== "yearly") return false;
+      const lastPaid = e.lastPaidDate || e.date || "";
+      const [py, pm] = lastPaid.split("-").map(Number);
+      if (e.recurrence === "monthly") {
+        if (py === ty && pm === tm) return false;
+        return td >= (e.recurrenceDay ?? 1) - 5;
+      }
+      if (py === ty) return false;
+      const dueMonth = e.recurrenceMonth ?? 1;
+      const dueDay = e.recurrenceDay ?? 1;
+      if (tm > dueMonth) return true;
+      return tm === dueMonth && td >= dueDay - 5;
+    });
+  }, [expenses, todayIso]);
+
   return (
     <div key={`${period}-${startDate}-${endDate}`} className="space-y-5">
+      {/* Lembrete de Gastos Recorrentes (Mensais / Anuais) */}
+      {dueRecurringExpenses.length > 0 && (
+        <div className="rounded-2xl border border-violet-500/40 bg-violet-500/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-fade-in-up">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <Receipt className="w-4 h-4 text-violet-300 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-violet-200">
+                Lembrete: {dueRecurringExpenses.length} gasto(s) recorrente(s) próximo(s) ou vencido(s)
+              </p>
+              <p className="text-[11px] text-violet-300/85 truncate">
+                {dueRecurringExpenses
+                  .map((e) => `${e.title} (${formatPriceBRL(e.amountCents)})`)
+                  .join(" • ")}
+              </p>
+            </div>
+          </div>
+          {onOpenFinance && (
+            <button
+              type="button"
+              onClick={onOpenFinance}
+              className="rounded-xl bg-violet-400 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-zinc-950 hover:bg-violet-300 transition cursor-pointer shrink-0"
+            >
+              Ver Financeiro
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Alerta caso o backup de hoje ainda não tenha sido realizado */}
       {!hasTodayBackup && (
         <div className="rounded-2xl border border-amber-500/40 bg-amber-500/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-fade-in-up">

@@ -26,6 +26,10 @@ export async function PUT(request: NextRequest) {
       openingHours: body.openingHours,
       slotIntervalMinutes: body.slotIntervalMinutes,
       blockedDates: body.blockedDates,
+      dateOverrides:
+        body.dateOverrides && typeof body.dateOverrides === "object"
+          ? body.dateOverrides
+          : undefined,
       whatsappPhone:
         typeof body.whatsappPhone === "string" ? body.whatsappPhone : undefined,
       inactiveAlertMonths:

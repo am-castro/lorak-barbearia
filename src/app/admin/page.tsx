@@ -24,6 +24,7 @@ import {
   ShieldAlert,
   Share,
   Users,
+  Wallet,
 } from "lucide-react";
 import { BARBERSHOP_INFO } from "@/config/barbershop";
 import { createGoogleProvider, getClientAuth } from "@/lib/firebase-client";
@@ -33,7 +34,8 @@ import { AdminCustomersTab } from "@/components/admin/AdminCustomersTab";
 import { AdminCatalogTab } from "@/components/admin/AdminCatalogTab";
 import { AdminGalleryTab } from "@/components/admin/AdminGalleryTab";
 import { AdminInventoryTab } from "@/components/admin/AdminInventoryTab";
-import { AdminAccessTab } from "@/components/admin/AdminAccessTab";
+import { AdminFinanceTab } from "@/components/admin/AdminFinanceTab";
+import { AdminAccessTab, type ConfigSubTab } from "@/components/admin/AdminAccessTab";
 import { ChangelogModal } from "@/components/admin/ChangelogModal";
 import {
   APP_VERSION,
@@ -46,8 +48,7 @@ type AdminTabKey =
   | "agenda"
   | "customers"
   | "inventory"
-  | "catalog"
-  | "gallery"
+  | "finance"
   | "access";
 
 export default function AdminPage() {
@@ -59,9 +60,7 @@ export default function AdminPage() {
   const authRef = useRef<Auth | null>(null);
 
   const [activeTab, setActiveTab] = useState<AdminTabKey>("dashboard");
-  const [configSubTab, setConfigSubTab] = useState<
-    "access" | "hours" | "backup"
-  >("access");
+  const [configSubTab, setConfigSubTab] = useState<ConfigSubTab>("access");
   const [showIosTip, setShowIosTip] = useState(false);
   const [unseenChangelog, setUnseenChangelog] = useState<ChangelogEntry[]>([]);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
@@ -349,14 +348,37 @@ export default function AdminPage() {
   }
 
   const tabTitles: Record<AdminTabKey, string> = {
-    dashboard: "Dashboard & Fidelidade",
+    dashboard: "Painel & Indicadores",
     agenda: "Agenda & WhatsApp",
-    customers: "Clientes & Inativos",
-    inventory: "Produtos, Estoque & Gastos",
-    catalog: "Serviços & Barbeiros",
-    gallery: "Galeria do Site",
-    access: "Config, Horários & Backups",
+    customers: "Clientes & Fidelidade",
+    inventory: "Estoque & Vendas",
+    finance: "Financeiro & Gastos",
+    access: "Configurações",
   };
+
+  useEffect(() => {
+    if (!authorized) return;
+    const labels: Record<AdminTabKey, string> = {
+      dashboard: "Painel (Início)",
+      agenda: "Agenda",
+      customers: "Clientes",
+      inventory: "Estoque",
+      finance: "Financeiro",
+      access: "Configurações",
+    };
+    getAuthHeaders()
+      .then((headers) =>
+        fetch("/api/admin/analytics", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            screenKey: activeTab,
+            label: labels[activeTab],
+          }),
+        })
+      )
+      .catch(() => {});
+  }, [authorized, activeTab, getAuthHeaders]);
 
   return (
     <div className="min-h-screen flex flex-col pb-24">
@@ -425,6 +447,7 @@ export default function AdminPage() {
               setConfigSubTab("backup");
               setActiveTab("access");
             }}
+            onOpenFinance={() => setActiveTab("finance")}
           />
         )}
         {activeTab === "agenda" && (
@@ -436,11 +459,8 @@ export default function AdminPage() {
         {activeTab === "inventory" && (
           <AdminInventoryTab getAuthHeaders={getAuthHeaders} />
         )}
-        {activeTab === "catalog" && (
-          <AdminCatalogTab getAuthHeaders={getAuthHeaders} />
-        )}
-        {activeTab === "gallery" && (
-          <AdminGalleryTab getAuthHeaders={getAuthHeaders} />
+        {activeTab === "finance" && (
+          <AdminFinanceTab getAuthHeaders={getAuthHeaders} />
         )}
         {activeTab === "access" && (
           <AdminAccessTab
@@ -460,15 +480,14 @@ export default function AdminPage() {
 
       {/* Bottom Navigation estilo app nativo iOS/PWA */}
       <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-zinc-800/90 bg-[#0A0A0D]/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom)]">
-        <div className="max-w-2xl mx-auto grid grid-cols-7 h-16 px-0.5">
+        <div className="max-w-2xl mx-auto grid grid-cols-6 h-16 px-1">
           {(
             [
               ["dashboard", "Painel", BarChart3],
               ["agenda", "Agenda", Calendar],
               ["customers", "Clientes", Users],
-              ["inventory", "Produtos", Package],
-              ["catalog", "Catálogo", Scissors],
-              ["gallery", "Fotos", ImageIcon],
+              ["inventory", "Estoque", Package],
+              ["finance", "Financeiro", Wallet],
               ["access", "Config", Settings],
             ] as const
           ).map(([key, label, Icon]) => {

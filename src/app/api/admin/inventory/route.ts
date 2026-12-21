@@ -7,6 +7,7 @@ import {
   deleteProduct,
   deleteProductSale,
   getInventorySnapshot,
+  markRecurringExpensePaid,
   recordProductSale,
   toggleProductActive,
   upsertProduct,
@@ -95,13 +96,31 @@ export async function POST(request: NextRequest) {
 
     if (action === "create_expense") {
       const expense = await createExpense({
+        id: typeof body.id === "string" ? body.id : undefined,
         title: String(body.title ?? ""),
         category: typeof body.category === "string" ? body.category : undefined,
         amountCents: Number(body.amountCents ?? 0),
         date: typeof body.date === "string" ? body.date : undefined,
         notes: typeof body.notes === "string" ? body.notes : undefined,
+        recurrence:
+          body.recurrence === "monthly" || body.recurrence === "yearly"
+            ? body.recurrence
+            : "none",
+        recurrenceDay:
+          body.recurrenceDay !== undefined
+            ? Number(body.recurrenceDay)
+            : undefined,
+        recurrenceMonth:
+          body.recurrenceMonth !== undefined
+            ? Number(body.recurrenceMonth)
+            : undefined,
       });
       return NextResponse.json({ expense }, { status: 201 });
+    }
+
+    if (action === "mark_recurring_paid") {
+      const expense = await markRecurringExpensePaid(String(body.id ?? ""));
+      return NextResponse.json({ expense });
     }
 
     return NextResponse.json({ error: "Ação inválida." }, { status: 400 });

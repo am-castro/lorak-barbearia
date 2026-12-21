@@ -17,10 +17,16 @@ import {
 export type { PaymentMethodConfig };
 export { DEFAULT_PAYMENT_METHODS };
 
+export interface DateScheduleOverride {
+  open: string; // "HH:MM"
+  close: string; // "HH:MM"
+}
+
 export interface BarbershopScheduleSettings {
   openingHours: DaySchedule[];
   slotIntervalMinutes: number;
   blockedDates: string[]; // ["YYYY-MM-DD"]
+  dateOverrides: Record<string, DateScheduleOverride>; // { "YYYY-MM-DD": { open, close } }
   whatsappPhone: string; // digits only (DDD + number), e.g. "85997464664"
   inactiveAlertMonths: number; // default 2 meses
   messageTemplates: MessageTemplatesConfig;
@@ -41,6 +47,7 @@ export function getDefaultScheduleSettings(): BarbershopScheduleSettings {
     openingHours: OPENING_HOURS.map((d) => ({ ...d })),
     slotIntervalMinutes: BARBERSHOP_INFO.slotIntervalMinutes,
     blockedDates: [],
+    dateOverrides: {},
     whatsappPhone: DEFAULT_BARBERSHOP_WHATSAPP,
     inactiveAlertMonths: 2,
     messageTemplates: { ...DEFAULT_MESSAGE_TEMPLATES },
@@ -87,6 +94,24 @@ function sanitizeSettings(raw: Partial<BarbershopScheduleSettings>): BarbershopS
         )
       ).sort()
     : [];
+
+  const dateOverrides: Record<string, DateScheduleOverride> = {};
+  if (raw.dateOverrides && typeof raw.dateOverrides === "object") {
+    for (const [k, v] of Object.entries(raw.dateOverrides)) {
+      if (
+        /^\d{4}-\d{2}-\d{2}$/.test(k) &&
+        v &&
+        typeof v === "object" &&
+        typeof v.open === "string" &&
+        typeof v.close === "string" &&
+        /^\d{2}:\d{2}$/.test(v.open) &&
+        /^\d{2}:\d{2}$/.test(v.close) &&
+        v.open < v.close
+      ) {
+        dateOverrides[k] = { open: v.open, close: v.close };
+      }
+    }
+  }
 
   const rawWa = typeof raw.whatsappPhone === "string" ? raw.whatsappPhone.replace(/\D/g, "") : "";
   const cleanedWa =
@@ -150,6 +175,7 @@ function sanitizeSettings(raw: Partial<BarbershopScheduleSettings>): BarbershopS
     openingHours,
     slotIntervalMinutes,
     blockedDates,
+    dateOverrides,
     whatsappPhone,
     inactiveAlertMonths,
     messageTemplates,

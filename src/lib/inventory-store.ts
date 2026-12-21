@@ -62,6 +62,8 @@ export type ExpenseCategory =
   | "Manutenção"
   | "Outro";
 
+export type ExpenseRecurrence = "none" | "monthly" | "yearly";
+
 export interface ExpenseRecord {
   id: string;
   title: string;
@@ -69,6 +71,10 @@ export interface ExpenseRecord {
   amountCents: number;
   date: string; // "YYYY-MM-DD"
   notes?: string;
+  recurrence?: ExpenseRecurrence;
+  recurrenceDay?: number; // 1..31
+  recurrenceMonth?: number; // 1..12 (for yearly)
+  lastPaidDate?: string; // "YYYY-MM-DD"
   createdAt: string;
 }
 
@@ -394,11 +400,15 @@ const VALID_EXPENSE_CATS: ExpenseCategory[] = [
 ];
 
 export async function createExpense(input: {
+  id?: string;
   title: string;
   category?: string;
   amountCents: number;
   date?: string;
   notes?: string;
+  recurrence?: ExpenseRecurrence;
+  recurrenceDay?: number;
+  recurrenceMonth?: number;
 }): Promise<ExpenseRecord> {
   const title = input.title.trim().slice(0, 100);
   if (title.length < 2) throw new Error("Informe a descrição do gasto.");
@@ -415,13 +425,37 @@ export async function createExpense(input: {
       ? input.date
       : getFortalezaNow().dateStr;
 
+  const recurrence: ExpenseRecurrence =
+    input.recurrence === "monthly" || input.recurrence === "yearly"
+      ? input.recurrence
+      : "none";
+
+  const [, mmStr, ddStr] = date.split("-");
+  const recurrenceDay =
+    recurrence !== "none"
+      ? Math.max(1, Math.min(31, Math.round(Number(input.recurrenceDay) || Number(ddStr) || 1)))
+      : undefined;
+  const recurrenceMonth =
+    recurrence === "yearly"
+      ? Math.max(1, Math.min(12, Math.round(Number(input.recurrenceMonth) || Number(mmStr) || 1)))
+      : undefined;
+
+  const id = input.id?.trim() || crypto.randomUUID();
   const record: ExpenseRecord = {
-    id: crypto.randomUUID(),
+    id,
     title,
     category,
     amountCents,
     date,
     ...(input.notes?.trim() ? { notes: input.notes.trim().slice(0, 240) } : {}),
+    ...(recurrence !== "none"
+      ? {
+          recurrence,
+          recurrenceDay,
+          ...(recurrenceMonth !== undefined ? { recurrenceMonth } : {}),
+          lastPaidDate: date,
+        }
+      : {}),
     createdAt: new Date().toISOString(),
   };
 
@@ -430,11 +464,40 @@ export async function createExpense(input: {
     await setDoc(doc(db, "expenses", record.id), record);
   } else {
     const all = await readLocal<ExpenseRecord>("expenses");
-    all.unshift(record);
+    const idx = all.findIndex((e) => e.id === record.id);
+    if (idx >= 0) all[idx] = record;
+    else all.unshift(record);
     await writeLocal("expenses", all);
   }
 
   return record;
+}
+
+export async function markRecurringExpensePaid(id: string): Promise<ExpenseRecord> {
+  const all = await listExpenses();
+  const target = all.find((e) => e.id === id);
+  if (!target) throw new Error("Gasto não encontrado.");
+  const todayStr = getFortalezaNow().dateStr;
+  const updated: ExpenseRecord = { ...target, lastPaidDate: todayStr };
+  const db = getFirestoreDb();
+  if (db) {
+    await setDoc(doc(db, "expenses", id), updated);
+  } else {
+    const next = all.map((e) => (e.id === id ? updated : e));
+    await writeLocal("expenses", next);
+  }
+  // Also create a concrete paid entry for today if it wasn't created today
+  if (target.date !== todayStr) {
+    await createExpense({
+      title: `${target.title} (Recorrente)`,
+      category: target.category,
+      amountCents: target.amountCents,
+      date: todayStr,
+      notes: target.notes,
+      recurrence: "none",
+    });
+  }
+  return updated;
 }
 
 export async function deleteExpense(id: string): Promise<void> {
