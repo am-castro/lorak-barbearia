@@ -5,8 +5,11 @@ import { NextRequest } from "next/server";
 import { getFirestoreDb } from "@/lib/firebase";
 
 export const OWNER_ADMIN_EMAILS = [
+  "lorakbarbearia@gmail.com",
+] as const;
+
+const DEFAULT_NORMAL_ADMIN_EMAILS = [
   "antoniomarcos.mc36@gmail.com",
-  "amkingplayer@gmail.com",
 ] as const;
 
 const SETTINGS_COLLECTION = "settings";
@@ -43,9 +46,16 @@ export async function getAllowedAdminEmails(): Promise<string[]> {
             }
           }
         }
+      } else {
+        for (const e of DEFAULT_NORMAL_ADMIN_EMAILS) {
+          base.add(normalizeEmail(e));
+        }
       }
     } catch (error) {
       console.error("Failed to read admin emails from Firestore:", error);
+      for (const e of DEFAULT_NORMAL_ADMIN_EMAILS) {
+        base.add(normalizeEmail(e));
+      }
     }
     return Array.from(base).sort();
   }
@@ -61,7 +71,9 @@ export async function getAllowedAdminEmails(): Promise<string[]> {
       }
     }
   } catch {
-    // ignore missing local file
+    for (const e of DEFAULT_NORMAL_ADMIN_EMAILS) {
+      base.add(normalizeEmail(e));
+    }
   }
 
   return Array.from(base).sort();
