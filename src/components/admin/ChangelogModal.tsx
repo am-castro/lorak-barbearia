@@ -14,6 +14,7 @@ interface ChangelogModalProps {
   entries?: ChangelogEntry[];
   isAutoWhatsNew?: boolean;
   onClose: () => void;
+  onAcknowledge?: () => void;
 }
 
 const BADGE_MAP: Record<
@@ -42,12 +43,16 @@ export function ChangelogModal({
   entries,
   isAutoWhatsNew = false,
   onClose,
+  onAcknowledge,
 }: ChangelogModalProps) {
   const [showAll, setShowAll] = useState(!isAutoWhatsNew);
 
   if (!open) return null;
 
+  const unseenCount = entries?.length ?? 0;
   const list = showAll || !entries || entries.length === 0 ? CHANGELOG : entries;
+  const hasMoreHistory =
+    isAutoWhatsNew && !showAll && unseenCount < CHANGELOG.length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
@@ -71,7 +76,9 @@ export function ChangelogModal({
               </div>
               <p className="text-[11px] text-zinc-400">
                 {isAutoWhatsNew && !showAll
-                  ? "Confira as melhorias e correções desde o seu último acesso."
+                  ? unseenCount > 1
+                    ? `${unseenCount} atualizações desde o seu último acesso.`
+                    : "Confira as melhorias e correções desde o seu último acesso."
                   : "Todas as melhorias e correções liberadas por versão."}
               </p>
             </div>
@@ -133,7 +140,7 @@ export function ChangelogModal({
 
         {/* Footer */}
         <div className="pt-2 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2">
-          {isAutoWhatsNew && !showAll ? (
+          {hasMoreHistory ? (
             <button
               type="button"
               onClick={() => setShowAll(true)}
@@ -148,7 +155,7 @@ export function ChangelogModal({
           )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={onAcknowledge ?? onClose}
             className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-zinc-950 hover:bg-orange-400 transition cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />

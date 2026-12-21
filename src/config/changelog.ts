@@ -117,13 +117,13 @@ function compareSemver(a: string, b: string): number {
 
 /**
  * Retorna todas as versões estritamente mais novas que `lastSeenVersion`.
- * Se `lastSeenVersion` for nulo (primeiro acesso com changelog), retorna a versão mais recente.
+ * Se `lastSeenVersion` for nulo (usuário ainda não clicou em "Entendi"), retorna todas as versões disponíveis.
  */
 export function getUnseenChangelog(
   lastSeenVersion: string | null
 ): ChangelogEntry[] {
   if (!lastSeenVersion) {
-    return CHANGELOG.slice(0, 1);
+    return CHANGELOG;
   }
   return CHANGELOG.filter((entry) => compareSemver(entry.version, lastSeenVersion) > 0);
 }

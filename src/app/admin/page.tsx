@@ -78,7 +78,12 @@ export default function AdminPage() {
     }
   }, [authorized, firebaseUser?.email]);
 
-  function handleDismissWhatsNew() {
+  function handleCloseWhatsNew() {
+    // Fecha sem marcar como lida: continuará aparecendo ao abrir até clicar em "Entendi"
+    setShowWhatsNew(false);
+  }
+
+  function handleAcknowledgeWhatsNew() {
     setShowWhatsNew(false);
     if (firebaseUser?.email) {
       try {
@@ -437,7 +442,8 @@ export default function AdminPage() {
         open={showWhatsNew}
         entries={unseenChangelog}
         isAutoWhatsNew
-        onClose={handleDismissWhatsNew}
+        onClose={handleCloseWhatsNew}
+        onAcknowledge={handleAcknowledgeWhatsNew}
       />
 
       {/* Bottom Navigation estilo app nativo iOS/PWA */}
