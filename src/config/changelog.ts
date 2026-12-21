@@ -12,9 +12,32 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.8.0";
+export const APP_VERSION = "1.9.0";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.9.0",
+    date: "21/12/2026",
+    title: "Paginação, Filtros Avançados na Agenda e Confirmação no WhatsApp",
+    items: [
+      {
+        type: "feature",
+        text: "Paginação nas telas de Agenda e Clientes (25 itens por página por padrão, com seletor para 10, 20, 25, 30, 50 ou 100 por página).",
+      },
+      {
+        type: "feature",
+        text: "Novos filtros avançados na Agenda: busca por nome/telefone, forma de pagamento, status de pagamento (Pago / A pagar), origem (Agendado / Sem Agendamento) e barbeiro.",
+      },
+      {
+        type: "feature",
+        text: "Seleção visual de múltiplos horários disponíveis ao cadastrar um atendimento na Agenda (substituindo o campo Término) e bloqueio automático no site.",
+      },
+      {
+        type: "feature",
+        text: "Botão 'Confirmar no WhatsApp' nos agendamentos e banner rápido logo após cadastrar um horário para abrir o WhatsApp com a mensagem pronta.",
+      },
+    ],
+  },
   {
     version: "1.8.0",
     date: "21/12/2026",

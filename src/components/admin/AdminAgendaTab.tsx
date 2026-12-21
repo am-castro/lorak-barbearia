@@ -52,6 +52,7 @@ import {
   type PaymentMethodConfig,
 } from "@/config/barbershop";
 import { parseWhatsAppBookingMessage } from "@/lib/whatsapp-booking";
+import { PaginationBar } from "@/components/admin/PaginationBar";
 
 interface AdminAgendaTabProps {
   getAuthHeaders: () => Promise<Record<string, string>>;
@@ -89,6 +90,8 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [paidFilter, setPaidFilter] = useState<"all" | "paid" | "unpaid">("all");
   const [originFilter, setOriginFilter] = useState<"all" | "scheduled" | "walkin">("all");
   const [barberFilter, setBarberFilter] = useState<string>("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [lastCreatedBooking, setLastCreatedBooking] =
     useState<AppointmentRecord | null>(null);
 
@@ -892,6 +895,26 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     searchQuery,
   ]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [
+    filter,
+    pickedDate,
+    paidFilter,
+    originFilter,
+    paymentMethodFilter,
+    barberFilter,
+    searchQuery,
+    pageSize,
+  ]);
+
+  const paginated = useMemo(() => {
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    const safePage = Math.min(Math.max(1, page), totalPages);
+    const start = (safePage - 1) * pageSize;
+    return filtered.slice(start, start + pageSize);
+  }, [filtered, page, pageSize]);
+
   return (
     <div className="space-y-4">
       {/* Topo com botão Novo Agendamento + Corte Avulso + Horários Livres */}
@@ -1136,7 +1159,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((appt) => {
+          {paginated.map((appt) => {
             const isConfirmed = appt.status === "confirmed";
             const waDigits = appt.phone.replace(/\D/g, "");
             const waUrl = `https://wa.me/55${waDigits}?text=${encodeURIComponent(
@@ -1346,6 +1369,17 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
               </div>
             );
           })}
+
+          <PaginationBar
+            totalItems={filtered.length}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         </div>
       )}
 
