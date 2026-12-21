@@ -17,6 +17,7 @@ import {
   getActiveBarbers,
 } from "@/config/barbershop";
 import { GallerySection } from "@/components/GallerySection";
+import { LandingProductsSection } from "@/components/LandingProductsSection";
 import { LandingServicesSection } from "@/components/LandingServicesSection";
 import {
   LiveStatusPill,
@@ -124,6 +125,9 @@ export default function LandingPage() {
           <nav className="hidden md:flex items-center gap-6 text-xs font-semibold uppercase tracking-wider text-zinc-400">
             <a href="#servicos" className="hover:text-orange-400 transition">
               Serviços
+            </a>
+            <a href="#produtos" className="hover:text-orange-400 transition">
+              Produtos
             </a>
             <a href="#galeria" className="hover:text-orange-400 transition">
               Galeria
@@ -340,6 +344,9 @@ export default function LandingPage() {
 
           {/* SERVIÇOS (dinâmico do Firebase / Admin APK) */}
           <LandingServicesSection />
+
+          {/* PRODUTOS ATIVOS COM CARRINHO -> WHATSAPP */}
+          <LandingProductsSection />
 
           <ClawDivider />
 

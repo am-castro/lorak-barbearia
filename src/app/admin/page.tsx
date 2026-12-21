@@ -18,6 +18,7 @@ import {
   Image as ImageIcon,
   Loader2,
   LogOut,
+  Package,
   Scissors,
   Settings,
   ShieldAlert,
@@ -31,6 +32,7 @@ import { AdminAgendaTab } from "@/components/admin/AdminAgendaTab";
 import { AdminCustomersTab } from "@/components/admin/AdminCustomersTab";
 import { AdminCatalogTab } from "@/components/admin/AdminCatalogTab";
 import { AdminGalleryTab } from "@/components/admin/AdminGalleryTab";
+import { AdminInventoryTab } from "@/components/admin/AdminInventoryTab";
 import { AdminAccessTab } from "@/components/admin/AdminAccessTab";
 import { ChangelogModal } from "@/components/admin/ChangelogModal";
 import {
@@ -39,7 +41,14 @@ import {
   type ChangelogEntry,
 } from "@/config/changelog";
 
-type AdminTabKey = "dashboard" | "agenda" | "customers" | "catalog" | "gallery" | "access";
+type AdminTabKey =
+  | "dashboard"
+  | "agenda"
+  | "customers"
+  | "inventory"
+  | "catalog"
+  | "gallery"
+  | "access";
 
 export default function AdminPage() {
   const [authLoading, setAuthLoading] = useState(true);
@@ -335,6 +344,7 @@ export default function AdminPage() {
     dashboard: "Dashboard & Fidelidade",
     agenda: "Agenda & WhatsApp",
     customers: "Clientes & Inativos",
+    inventory: "Produtos, Estoque & Gastos",
     catalog: "Serviços & Barbeiros",
     gallery: "Galeria do Site",
     access: "Config, Horários & Backups",
@@ -409,6 +419,9 @@ export default function AdminPage() {
         {activeTab === "customers" && (
           <AdminCustomersTab getAuthHeaders={getAuthHeaders} />
         )}
+        {activeTab === "inventory" && (
+          <AdminInventoryTab getAuthHeaders={getAuthHeaders} />
+        )}
         {activeTab === "catalog" && (
           <AdminCatalogTab getAuthHeaders={getAuthHeaders} />
         )}
@@ -429,12 +442,13 @@ export default function AdminPage() {
 
       {/* Bottom Navigation estilo app nativo iOS/PWA */}
       <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-zinc-800/90 bg-[#0A0A0D]/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom)]">
-        <div className="max-w-2xl mx-auto grid grid-cols-6 h-16">
+        <div className="max-w-2xl mx-auto grid grid-cols-7 h-16 px-0.5">
           {(
             [
               ["dashboard", "Painel", BarChart3],
               ["agenda", "Agenda", Calendar],
               ["customers", "Clientes", Users],
+              ["inventory", "Produtos", Package],
               ["catalog", "Catálogo", Scissors],
               ["gallery", "Fotos", ImageIcon],
               ["access", "Config", Settings],
@@ -446,12 +460,12 @@ export default function AdminPage() {
                 key={key}
                 type="button"
                 onClick={() => setActiveTab(key)}
-                className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-1 text-[9px] sm:text-[10px] font-semibold transition cursor-pointer min-w-0 ${
                   active ? "text-orange-400" : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                <span>{label}</span>
+                <Icon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+                <span className="truncate max-w-full">{label}</span>
               </button>
             );
           })}

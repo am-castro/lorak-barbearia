@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Award,
   BarChart3,
   CalendarRange,
@@ -11,15 +12,23 @@ import {
   DollarSign,
   Gift,
   Loader2,
+  Package,
+  Receipt,
   RefreshCw,
   Scissors,
   Search,
+  ShoppingBag,
   Sparkles,
   TrendingUp,
   UserPlus,
   Users,
   X,
 } from "lucide-react";
+import type {
+  ExpenseRecord,
+  ProductRecord,
+  ProductSaleRecord,
+} from "@/lib/inventory-store";
 import { formatPriceBRL } from "@/config/barbershop";
 import type { AppointmentRecord } from "@/lib/appointments-store";
 import type { CustomerRecord } from "@/lib/customers-store";
@@ -73,6 +82,9 @@ const WEEKDAY_FULL_LABELS = [
 export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [products, setProducts] = useState<ProductRecord[]>([]);
+  const [productSales, setProductSales] = useState<ProductSaleRecord[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [templates, setTemplates] = useState<MessageTemplatesConfig>({
     ...DEFAULT_MESSAGE_TEMPLATES,
   });
@@ -101,10 +113,11 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
     setLoading(true);
     try {
       const headers = await getAuthHeaders();
-      const [apptsRes, custRes, setRes] = await Promise.all([
+      const [apptsRes, custRes, setRes, invRes] = await Promise.all([
         fetch("/api/admin/appointments", { headers, cache: "no-store" }),
         fetch("/api/admin/customers", { headers, cache: "no-store" }),
         fetch("/api/settings", { cache: "no-store" }),
+        fetch("/api/admin/inventory", { headers, cache: "no-store" }),
       ]);
       if (apptsRes.ok) {
         const d = await apptsRes.json();
@@ -122,6 +135,12 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
             ...s.settings.messageTemplates,
           });
         }
+      }
+      if (invRes.ok) {
+        const inv = await invRes.json();
+        setProducts(Array.isArray(inv.products) ? inv.products : []);
+        setProductSales(Array.isArray(inv.sales) ? inv.sales : []);
+        setExpenses(Array.isArray(inv.expenses) ? inv.expenses : []);
       }
     } finally {
       setLoading(false);
@@ -200,6 +219,42 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
     () => appointments.filter((a) => a.status === "confirmed"),
     [appointments]
   );
+
+  const inventoryMetrics = useMemo(() => {
+    const salesInPeriod = productSales.filter(
+      (s) => s.date >= startDate && s.date <= endDate
+    );
+    const expensesInPeriod = expenses.filter(
+      (e) => e.date >= startDate && e.date <= endDate
+    );
+
+    const productSaleGrossCents = salesInPeriod.reduce(
+      (sum, s) => sum + s.totalSaleCents,
+      0
+    );
+    const productNetProfitCents = salesInPeriod.reduce(
+      (sum, s) => sum + s.netProfitCents,
+      0
+    );
+    const productUnitsSold = salesInPeriod.reduce(
+      (sum, s) => sum + s.quantity,
+      0
+    );
+    const expensesTotalCents = expensesInPeriod.reduce(
+      (sum, e) => sum + e.amountCents,
+      0
+    );
+    const lowStockProducts = products.filter((p) => p.stockQty <= p.minStock);
+
+    return {
+      productSaleGrossCents,
+      productNetProfitCents,
+      productUnitsSold,
+      expensesTotalCents,
+      expensesCount: expensesInPeriod.length,
+      lowStockProducts,
+    };
+  }, [productSales, expenses, products, startDate, endDate]);
 
   const cancelledInPeriod = useMemo(
     () =>
@@ -1069,6 +1124,107 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
           </div>
         )}
       </section>
+
+      {/* Cards de Produtos, Gastos & Lucro Final Real do Negócio */}
+      <div className="space-y-3 animate-fade-in-up">
+        <div className="grid grid-cols-2 gap-3">
+          <div className="rounded-2xl border border-cyan-500/30 bg-zinc-950 p-4 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">
+                Lucro Produtos
+              </span>
+              <ShoppingBag className="w-4 h-4 text-cyan-400 shrink-0" />
+            </div>
+            <p className="font-display text-2xl font-bold text-cyan-400">
+              {formatPriceBRL(inventoryMetrics.productNetProfitCents)}
+            </p>
+            <p className="text-[10px] text-zinc-400">
+              Venda: {formatPriceBRL(inventoryMetrics.productSaleGrossCents)} •{" "}
+              {inventoryMetrics.productUnitsSold} un.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-red-500/30 bg-zinc-950 p-4 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-red-400">
+                Gastos / Mantim.
+              </span>
+              <Receipt className="w-4 h-4 text-red-400 shrink-0" />
+            </div>
+            <p className="font-display text-2xl font-bold text-red-400">
+              -{formatPriceBRL(inventoryMetrics.expensesTotalCents)}
+            </p>
+            <p className="text-[10px] text-zinc-400">
+              {inventoryMetrics.expensesCount}{" "}
+              {inventoryMetrics.expensesCount === 1
+                ? "lançamento"
+                : "lançamentos"}
+            </p>
+          </div>
+        </div>
+
+        {(() => {
+          const finalBusinessNetCents =
+            netCollectedCents +
+            inventoryMetrics.productNetProfitCents -
+            inventoryMetrics.expensesTotalCents;
+          const isPositive = finalBusinessNetCents >= 0;
+          return (
+            <div
+              className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                isPositive
+                  ? "border-emerald-500/40 bg-gradient-to-r from-emerald-500/12 via-zinc-950 to-zinc-950"
+                  : "border-red-500/40 bg-gradient-to-r from-red-500/12 via-zinc-950 to-zinc-950"
+              }`}
+            >
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
+                  <TrendingUp
+                    className={`w-3.5 h-3.5 ${
+                      isPositive ? "text-emerald-400" : "text-red-400"
+                    }`}
+                  />
+                  Resultado Final no Bolso ({periodLabel})
+                </p>
+                <p className="text-[11px] text-zinc-400 mt-0.5">
+                  Serviços ({formatPriceBRL(netCollectedCents)}) + Produtos (
+                  {formatPriceBRL(inventoryMetrics.productNetProfitCents)}) −
+                  Gastos ({formatPriceBRL(inventoryMetrics.expensesTotalCents)})
+                </p>
+              </div>
+              <p
+                className={`font-display text-3xl font-bold shrink-0 ${
+                  isPositive ? "text-emerald-400" : "text-red-400"
+                }`}
+              >
+                {isPositive ? "" : "-"}
+                {formatPriceBRL(Math.abs(finalBusinessNetCents))}
+              </p>
+            </div>
+          );
+        })()}
+
+        {inventoryMetrics.lowStockProducts.length > 0 && (
+          <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 flex items-start gap-2.5 text-xs">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="font-bold text-amber-300 flex items-center gap-1.5">
+                <Package className="w-3.5 h-3.5" />
+                Estoque baixo ({inventoryMetrics.lowStockProducts.length}{" "}
+                {inventoryMetrics.lowStockProducts.length === 1
+                  ? "produto"
+                  : "produtos"}
+                )
+              </p>
+              <p className="text-[11px] text-amber-200/80 truncate mt-0.5">
+                {inventoryMetrics.lowStockProducts
+                  .map((p) => `${p.name} (${p.stockQty} un.)`)
+                  .join(" • ")}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Relatório completo por Barbeiro */}
       <AdminBarberReportsSection

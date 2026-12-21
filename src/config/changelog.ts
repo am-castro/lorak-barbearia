@@ -12,9 +12,32 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.6.0";
+export const APP_VERSION = "1.7.0";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.7.0",
+    date: "21/12/2026",
+    title: "Venda de Produtos, Estoque, Gastos e Carrinho no Site",
+    items: [
+      {
+        type: "feature",
+        text: "Nova aba Produtos no painel administrativo para gerenciar estoque (preço de custo, venda e lucro automático), registrar vendas e controlar gastos/mantimentos mensais.",
+      },
+      {
+        type: "feature",
+        text: "Controle de Ativo/Inativo por produto para escolher exatamente o que fica visível para venda no site.",
+      },
+      {
+        type: "feature",
+        text: "Nova seção de Produtos na landing page com carrinho de compras que envia os itens, quantidades e total direto para o WhatsApp da barbearia.",
+      },
+      {
+        type: "feature",
+        text: "Novos cards no Painel com Lucro de Produtos, Gastos/Mantimentos, Resultado Final no Bolso (Serviços + Produtos − Gastos) e alerta de estoque baixo.",
+      },
+    ],
+  },
   {
     version: "1.6.0",
     date: "20/12/2026",
