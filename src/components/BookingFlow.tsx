@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowRight,
   Calendar,
   Check,
   CheckCircle2,
@@ -72,7 +73,21 @@ export function BookingFlow({
   const hasBarbers = activeBarbers.length > 0;
   const hasSingleBarber = activeBarbers.length === 1;
 
-  const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
+  const [selectedServices, setSelectedServices] = useState<ServiceItem[]>([]);
+  const selectedService = selectedServices[0] ?? null;
+  const combinedServiceName = useMemo(
+    () => selectedServices.map((s) => s.name).join(" + "),
+    [selectedServices]
+  );
+  const totalServicePriceCents = useMemo(
+    () => selectedServices.reduce((sum, s) => sum + (s.priceCents || 0), 0),
+    [selectedServices]
+  );
+  const totalServiceDurationMinutes = useMemo(
+    () =>
+      selectedServices.reduce((sum, s) => sum + (s.durationMinutes || 30), 0),
+    [selectedServices]
+  );
   const [selectedBarberId, setSelectedBarberId] = useState<string>("");
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [slots, setSlots] = useState<TimeSlotOption[]>([]);
@@ -157,19 +172,7 @@ export function BookingFlow({
           if (initialServiceId && loadedServices.length > 0) {
             const found = loadedServices.find((s) => s.id === initialServiceId);
             if (found) {
-              setSelectedService(found);
-              setTimeout(() => {
-                if (loadedBarbers.length > 0) {
-                  smoothScrollTo(barberRef.current, "barber");
-                  if (loadedBarbers.length === 1) {
-                    scrollTimerRef.current = setTimeout(() => {
-                      smoothScrollTo(dateRef.current, "date");
-                    }, 700);
-                  }
-                } else {
-                  smoothScrollTo(dateRef.current, "date");
-                }
-              }, 200);
+              setSelectedServices([found]);
             }
           }
         }
@@ -285,24 +288,22 @@ export function BookingFlow({
   );
 
   function handleSelectService(service: ServiceItem) {
-    setSelectedService(service);
+    setSelectedServices((prev) =>
+      prev.some((s) => s.id === service.id)
+        ? prev.filter((s) => s.id !== service.id)
+        : [...prev, service]
+    );
     setSelectedTime("");
     setErrorMsg("");
+  }
 
+  function handleAdvanceFromServices() {
     if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
-
-    setTimeout(() => {
-      if (hasBarbers) {
-        smoothScrollTo(barberRef.current, "barber");
-        if (hasSingleBarber) {
-          scrollTimerRef.current = setTimeout(() => {
-            smoothScrollTo(dateRef.current, "date");
-          }, 700);
-        }
-      } else {
-        smoothScrollTo(dateRef.current, "date");
-      }
-    }, 60);
+    if (hasBarbers && !hasSingleBarber) {
+      smoothScrollTo(barberRef.current, "barber");
+    } else {
+      smoothScrollTo(dateRef.current, "date");
+    }
   }
 
   function handleSelectBarber(barberId: string) {
@@ -371,7 +372,7 @@ export function BookingFlow({
     const message = buildWhatsAppBookingMessage({
       customerName: customerName.trim(),
       phone: normalized,
-      serviceName: selectedService?.name,
+      serviceName: combinedServiceName || undefined,
       barberName: chosenBarberName,
       date: selectedDate,
       startTime: selectedTime,
@@ -385,7 +386,7 @@ export function BookingFlow({
       whatsappUrl,
       customerName: customerName.trim(),
       phone: normalized,
-      serviceName: selectedService?.name,
+      serviceName: combinedServiceName || undefined,
       barberName: chosenBarberName,
       date: selectedDate,
       startTime: selectedTime,
@@ -408,7 +409,7 @@ export function BookingFlow({
 
   function handleReset() {
     setPreparedRequest(null);
-    setSelectedService(null);
+    setSelectedServices([]);
     if (!hasSingleBarber) setSelectedBarberId("");
     setSelectedDate("");
     setSelectedTime("");
@@ -527,18 +528,33 @@ export function BookingFlow({
       {/* SERVIÇOS */}
       {hasServices && (
         <section className="scroll-mt-20 rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-4 sm:p-6 space-y-3.5">
-          <div className="flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
-              {serviceStepNum}
-            </span>
-            <h2 className="font-display text-lg uppercase tracking-wide text-white">
-              Escolha o Serviço
-            </h2>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="w-7 h-7 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center text-xs font-bold">
+                {serviceStepNum}
+              </span>
+              <div>
+                <h2 className="font-display text-lg uppercase tracking-wide text-white leading-tight">
+                  Escolha o(s) Serviço(s)
+                </h2>
+                <p className="text-[11px] text-zinc-400">
+                  Você pode selecionar 1 ou mais serviços
+                </p>
+              </div>
+            </div>
+            {selectedServices.length > 0 && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-orange-500/15 border border-orange-500/35 text-orange-300 shrink-0">
+                {selectedServices.length}{" "}
+                {selectedServices.length === 1 ? "item" : "itens"}
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {services.map((service) => {
-              const isSelected = selectedService?.id === service.id;
+              const isSelected = selectedServices.some(
+                (s) => s.id === service.id
+              );
               return (
                 <button
                   key={service.id}
@@ -579,6 +595,37 @@ export function BookingFlow({
               );
             })}
           </div>
+
+          {selectedServices.length > 0 && (
+            <div className="pt-2 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-zinc-300">
+                <span className="font-bold text-white">
+                  {selectedServices.length}{" "}
+                  {selectedServices.length === 1
+                    ? "serviço selecionado"
+                    : "serviços selecionados"}
+                </span>
+                {totalServicePriceCents > 0 && (
+                  <span className="text-orange-400 font-bold">
+                    {" "}
+                    • {formatPriceBRL(totalServicePriceCents)}
+                  </span>
+                )}
+                <span className="text-zinc-500">
+                  {" "}
+                  • ~{totalServiceDurationMinutes}m
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleAdvanceFromServices}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-zinc-950 hover:bg-orange-400 active:scale-[0.98] transition cursor-pointer shadow-lg shadow-orange-950/40"
+              >
+                Próximo
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </section>
       )}
 
@@ -879,14 +926,14 @@ export function BookingFlow({
 
           <div className="pt-2 border-t border-zinc-800/80 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="text-xs text-zinc-400">
-              {selectedService && (
+              {selectedServices.length > 0 && (
                 <p className="text-zinc-200 font-medium">
-                  {selectedService.name}
-                  {selectedService.priceCents > 0 && (
+                  {combinedServiceName}
+                  {totalServicePriceCents > 0 && (
                     <>
                       {" "}•{" "}
                       <span className="text-orange-400 font-bold">
-                        {formatPriceBRL(selectedService.priceCents)}
+                        {formatPriceBRL(totalServicePriceCents)}
                       </span>
                     </>
                   )}
