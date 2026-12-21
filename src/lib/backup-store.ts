@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
   setDoc,
@@ -60,7 +61,82 @@ export interface DailyCloudBackupSummary {
 }
 
 const BACKUPS_COLLECTION = "backups";
+const BACKUP_RETENTION_DAYS = 7;
 const LOCAL_BACKUPS_PATH = path.join(process.cwd(), ".local-backups.json");
+
+function subtractDaysFromDateStr(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  dt.setUTCDate(dt.getUTCDate() - days);
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function extractDateFromBackupName(name: string): string | null {
+  const match = name.match(/(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : null;
+}
+
+async function pruneOldGoogleDriveBackups(
+  accessToken: string,
+  folderId: string,
+  keepFileId: string,
+  todayDateStr: string
+): Promise<number> {
+  const query = encodeURIComponent(
+    `'${folderId}' in parents and trashed=false and mimeType='application/json'`
+  );
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${query}&orderBy=createdTime%20desc&fields=files(id,name,createdTime)&pageSize=100`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+    }
+  );
+  if (!res.ok) return 0;
+
+  const data = (await res.json()) as {
+    files?: Array<{ id: string; name?: string; createdTime?: string }>;
+  };
+  const files = data.files ?? [];
+  const cutoffDateStr = subtractDaysFromDateStr(todayDateStr, BACKUP_RETENTION_DAYS);
+  const cutoffMs = Date.now() - BACKUP_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+  let keptCount = 1; // keepFileId is already kept
+  let prunedCount = 0;
+
+  for (const file of files) {
+    if (!file.id || file.id === keepFileId) continue;
+
+    const fileDate = file.name ? extractDateFromBackupName(file.name) : null;
+    const isOldByDate = fileDate
+      ? fileDate <= cutoffDateStr
+      : file.createdTime
+        ? new Date(file.createdTime).getTime() <= cutoffMs
+        : false;
+
+    if (isOldByDate || keptCount >= BACKUP_RETENTION_DAYS) {
+      try {
+        const delRes = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${file.id}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${accessToken}` },
+          }
+        );
+        if (delRes.ok) prunedCount++;
+      } catch {
+        // ignore individual delete failures
+      }
+    } else {
+      keptCount++;
+    }
+  }
+
+  return prunedCount;
+}
 
 export async function buildBackupPayload(
   exportedBy: string,
@@ -218,8 +294,34 @@ export async function saveDailyCloudBackup(
   };
 
   const db = getFirestoreDb();
+  const cutoffDateStr = subtractDaysFromDateStr(dateStr, BACKUP_RETENTION_DAYS);
+
   if (db) {
     await setDoc(doc(db, BACKUPS_COLLECTION, dateStr), record);
+
+    // Retention policy: keep at most 7 days and delete backups aged >= 7 days
+    try {
+      const snap = await getDocs(collection(db, BACKUPS_COLLECTION));
+      const allIds = snap.docs
+        .map((d) => String(d.data().id ?? d.id))
+        .sort((a, b) => b.localeCompare(a));
+
+      let keptCount = 0;
+      for (const id of allIds) {
+        if (id === dateStr) {
+          keptCount++;
+          continue;
+        }
+        const isExpired = /^\d{4}-\d{2}-\d{2}$/.test(id) && id <= cutoffDateStr;
+        if (isExpired || keptCount >= BACKUP_RETENTION_DAYS) {
+          await deleteDoc(doc(db, BACKUPS_COLLECTION, id)).catch(() => {});
+        } else {
+          keptCount++;
+        }
+      }
+    } catch {
+      // ignore retention cleanup error
+    }
   } else {
     let existing: Array<typeof record> = [];
     try {
@@ -228,11 +330,13 @@ export async function saveDailyCloudBackup(
     } catch {
       existing = [];
     }
-    const filtered = existing.filter((b) => b.id !== dateStr);
+    const filtered = existing
+      .filter((b) => b.id !== dateStr && b.id > cutoffDateStr)
+      .sort((a, b) => b.id.localeCompare(a.id));
     filtered.unshift(record);
     await fs.writeFile(
       LOCAL_BACKUPS_PATH,
-      JSON.stringify(filtered.slice(0, 30), null, 2),
+      JSON.stringify(filtered.slice(0, BACKUP_RETENTION_DAYS), null, 2),
       "utf-8"
     );
   }
@@ -268,13 +372,15 @@ export async function listDailyCloudBackups(): Promise<
         };
       })
       .sort((a, b) => b.id.localeCompare(a.id))
-      .slice(0, 30);
+      .slice(0, BACKUP_RETENTION_DAYS);
   }
 
   try {
     const raw = await fs.readFile(LOCAL_BACKUPS_PATH, "utf-8");
     const list = JSON.parse(raw) as DailyCloudBackupSummary[];
-    return list.sort((a, b) => b.id.localeCompare(a.id)).slice(0, 30);
+    return list
+      .sort((a, b) => b.id.localeCompare(a.id))
+      .slice(0, BACKUP_RETENTION_DAYS);
   } catch {
     return [];
   }
@@ -288,6 +394,7 @@ export async function uploadBackupToGoogleDrive(
   fileName: string;
   webViewLink: string;
   uploadedAt: string;
+  prunedCount: number;
 }> {
   const { dateStr } = getFortalezaNow();
   const payload = await buildBackupPayload(adminEmail, true);
@@ -406,13 +513,21 @@ export async function uploadBackupToGoogleDrive(
   const webViewLink =
     uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
 
+  // Retention policy: prune Google Drive backups aged >= 7 days or beyond 7 files
+  const prunedCount = await pruneOldGoogleDriveBackups(
+    accessToken,
+    folderId,
+    uploaded.id,
+    dateStr
+  ).catch(() => 0);
+
   await saveScheduleSettings({
     lastDriveBackupAt: uploadedAt,
     lastDriveBackupEmail: adminEmail,
     lastDriveBackupUrl: webViewLink,
   });
 
-  // Also record daily cloud backup summary in Firestore
+  // Also record daily cloud backup summary in Firestore (with 7-day retention)
   await saveDailyCloudBackup(adminEmail).catch(() => {});
 
   return {
@@ -420,5 +535,6 @@ export async function uploadBackupToGoogleDrive(
     fileName: uploaded.name || fileName,
     webViewLink,
     uploadedAt,
+    prunedCount,
   };
 }
