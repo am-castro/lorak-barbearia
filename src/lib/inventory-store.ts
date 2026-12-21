@@ -21,6 +21,7 @@ export interface ProductRecord {
   stockQty: number;
   minStock: number;
   active: boolean;
+  imageBase64?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -31,6 +32,7 @@ export interface PublicProductItem {
   category: string;
   saleCents: number;
   stockQty: number;
+  imageBase64?: string;
 }
 
 export interface ProductSaleRecord {
@@ -113,13 +115,17 @@ export async function listPublicActiveProducts(): Promise<PublicProductItem[]> {
   const all = await listProducts();
   return all
     .filter((p) => p.active !== false && p.stockQty > 0)
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      category: p.category,
-      saleCents: p.saleCents,
-      stockQty: p.stockQty,
-    }));
+    .map((p) => {
+      const item: PublicProductItem = {
+        id: p.id,
+        name: p.name,
+        category: p.category,
+        saleCents: p.saleCents,
+        stockQty: p.stockQty,
+      };
+      if (p.imageBase64) item.imageBase64 = p.imageBase64;
+      return item;
+    });
 }
 
 export async function listProductSales(): Promise<ProductSaleRecord[]> {
@@ -168,6 +174,7 @@ export async function upsertProduct(input: {
   stockQty: number;
   minStock?: number;
   active?: boolean;
+  imageBase64?: string | null;
 }): Promise<ProductRecord> {
   const name = input.name.trim().slice(0, 80);
   if (name.length < 2) throw new Error("Informe o nome do produto.");
@@ -191,6 +198,21 @@ export async function upsertProduct(input: {
     existing = all.find((p) => p.id === id) ?? null;
   }
 
+  let resolvedImage: string | undefined;
+  if (input.imageBase64 === null || input.imageBase64 === "") {
+    resolvedImage = undefined;
+  } else if (typeof input.imageBase64 === "string") {
+    const trimmed = input.imageBase64.trim();
+    if (trimmed.startsWith("data:image/")) {
+      if (trimmed.length > 500_000) {
+        throw new Error("A foto do produto está muito grande. Tente novamente.");
+      }
+      resolvedImage = trimmed;
+    }
+  } else if (existing?.imageBase64) {
+    resolvedImage = existing.imageBase64;
+  }
+
   const record: ProductRecord = {
     id,
     name,
@@ -206,6 +228,9 @@ export async function upsertProduct(input: {
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
+  if (resolvedImage) {
+    record.imageBase64 = resolvedImage;
+  }
 
   if (db) {
     await setDoc(doc(db, "products", id), record);

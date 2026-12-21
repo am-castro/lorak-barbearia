@@ -17,6 +17,7 @@ import {
   getActiveBarbers,
 } from "@/config/barbershop";
 import { GallerySection } from "@/components/GallerySection";
+import { LandingHeaderNav } from "@/components/LandingHeaderNav";
 import { LandingProductsSection } from "@/components/LandingProductsSection";
 import { LandingServicesSection } from "@/components/LandingServicesSection";
 import {
@@ -122,23 +123,7 @@ export default function LandingPage() {
             </div>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            <a href="#servicos" className="hover:text-orange-400 transition">
-              Serviços
-            </a>
-            <a href="#produtos" className="hover:text-orange-400 transition">
-              Loja da Selva
-            </a>
-            <a href="#galeria" className="hover:text-orange-400 transition">
-              Galeria
-            </a>
-            <a href="#horarios" className="hover:text-orange-400 transition">
-              Horários
-            </a>
-            <a href="#localizacao" className="hover:text-orange-400 transition">
-              Localização
-            </a>
-          </nav>
+          <LandingHeaderNav variant="desktop" />
 
           <div className="flex items-center gap-2">
             <Link
@@ -159,40 +144,7 @@ export default function LandingPage() {
         </div>
 
         {/* Barra de atalhos rápidos no Mobile */}
-        <nav className="md:hidden border-t border-zinc-800/70 bg-[#070709]/90 px-4 py-2 overflow-x-auto">
-          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400 whitespace-nowrap">
-            <a
-              href="#servicos"
-              className="px-2.5 py-1 rounded-lg bg-zinc-900/90 border border-zinc-800 hover:border-orange-500/40 hover:text-orange-400 transition"
-            >
-              Serviços
-            </a>
-            <a
-              href="#produtos"
-              className="px-2.5 py-1 rounded-lg bg-orange-500/10 border border-orange-500/30 text-orange-300 hover:bg-orange-500/20 transition"
-            >
-              Loja da Selva
-            </a>
-            <a
-              href="#galeria"
-              className="px-2.5 py-1 rounded-lg bg-zinc-900/90 border border-zinc-800 hover:border-orange-500/40 hover:text-orange-400 transition"
-            >
-              Galeria
-            </a>
-            <a
-              href="#horarios"
-              className="px-2.5 py-1 rounded-lg bg-zinc-900/90 border border-zinc-800 hover:border-orange-500/40 hover:text-orange-400 transition"
-            >
-              Horários
-            </a>
-            <a
-              href="#localizacao"
-              className="px-2.5 py-1 rounded-lg bg-zinc-900/90 border border-zinc-800 hover:border-orange-500/40 hover:text-orange-400 transition"
-            >
-              Mapa
-            </a>
-          </div>
-        </nav>
+        <LandingHeaderNav variant="mobile" />
       </header>
 
       <main className="flex-1">

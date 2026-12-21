@@ -17,6 +17,7 @@ interface PublicProduct {
   category: string;
   saleCents: number;
   stockQty: number;
+  imageBase64?: string;
 }
 
 const DEFAULT_WHATSAPP = "85997464664";
@@ -208,6 +209,17 @@ export function LandingProductsSection() {
               }`}
             >
               <div className="space-y-3">
+                {product.imageBase64 && (
+                  <div className="aspect-[4/3] w-full rounded-xl overflow-hidden border border-zinc-800/90 bg-black">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={product.imageBase64}
+                      alt={product.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-orange-300">
                     <Package className="w-3 h-3" />

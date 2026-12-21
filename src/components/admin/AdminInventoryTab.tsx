@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownCircle,
+  Camera,
   Eye,
   EyeOff,
+  ImagePlus,
   Loader2,
   Package,
   Pencil,
@@ -33,6 +35,39 @@ import { getFortalezaNow } from "@/lib/schedule";
 
 interface AdminInventoryTabProps {
   getAuthHeaders: () => Promise<Record<string, string>>;
+}
+
+async function compressProductImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Erro ao ler a imagem."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Arquivo de imagem inválido."));
+      img.onload = () => {
+        const maxSide = 720;
+        let { width, height } = img;
+        if (width > maxSide || height > maxSide) {
+          if (width >= height) {
+            height = Math.round((height * maxSide) / width);
+            width = maxSide;
+          } else {
+            width = Math.round((width * maxSide) / height);
+            height = maxSide;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Erro ao processar a foto."));
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 type SubTab = "products" | "sales" | "expenses";
@@ -85,6 +120,9 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
   const [errorMsg, setErrorMsg] = useState("");
   const [todayIso, setTodayIso] = useState("");
 
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+
   const [productModal, setProductModal] = useState<{
     id?: string;
     name: string;
@@ -94,6 +132,7 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
     stockQty: string;
     minStock: string;
     active: boolean;
+    imageBase64: string;
   } | null>(null);
 
   const [sellModal, setSellModal] = useState<{
@@ -223,6 +262,7 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
           stockQty: Number(productModal.stockQty) || 0,
           minStock: Number(productModal.minStock) || 3,
           active: productModal.active,
+          imageBase64: productModal.imageBase64 || null,
         }),
       });
       const data = await res.json();
@@ -461,6 +501,7 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
                 stockQty: "5",
                 minStock: "3",
                 active: true,
+                imageBase64: "",
               })
             }
             className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-orange-500 py-3 px-4 text-xs font-extrabold uppercase tracking-wider text-zinc-950 hover:bg-orange-400 transition cursor-pointer"
@@ -498,8 +539,18 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
                           : "border-zinc-800"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
+                    <div className="flex items-start justify-between gap-3">
+                      {p.imageBase64 && (
+                        <div className="w-16 h-16 rounded-xl overflow-hidden border border-zinc-800 bg-black shrink-0">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={p.imageBase64}
+                            alt={p.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400">
                             {p.category}
@@ -621,6 +672,7 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
                             stockQty: String(p.stockQty),
                             minStock: String(p.minStock),
                             active: p.active !== false,
+                            imageBase64: p.imageBase64 ?? "",
                           })
                         }
                         className="p-2 rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white cursor-pointer"
@@ -941,6 +993,97 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-sm text-white"
                 />
               </div>
+            </div>
+
+            {/* Foto do Produto (Câmera ou Galeria -> Base64) */}
+            <div className="space-y-2 pt-1">
+              <label className="text-[11px] text-zinc-400 block">
+                Foto do Produto (exibida na Loja da Selva)
+              </label>
+
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  try {
+                    const b64 = await compressProductImage(file);
+                    setProductModal((prev) =>
+                      prev ? { ...prev, imageBase64: b64 } : prev
+                    );
+                  } catch (err) {
+                    setErrorMsg(
+                      err instanceof Error ? err.message : "Erro ao processar foto."
+                    );
+                  }
+                }}
+              />
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  try {
+                    const b64 = await compressProductImage(file);
+                    setProductModal((prev) =>
+                      prev ? { ...prev, imageBase64: b64 } : prev
+                    );
+                  } catch (err) {
+                    setErrorMsg(
+                      err instanceof Error ? err.message : "Erro ao processar imagem."
+                    );
+                  }
+                }}
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-orange-500/40 bg-orange-500/10 py-2.5 px-3 text-xs font-bold text-orange-300 hover:bg-orange-500/20 transition cursor-pointer"
+                >
+                  <Camera className="w-4 h-4" />
+                  Tirar Foto
+                </button>
+                <button
+                  type="button"
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 py-2.5 px-3 text-xs font-bold text-zinc-200 hover:border-orange-500/50 transition cursor-pointer"
+                >
+                  <ImagePlus className="w-4 h-4 text-orange-400" />
+                  Da Galeria
+                </button>
+              </div>
+
+              {productModal.imageBase64 && (
+                <div className="relative inline-block mt-1">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={productModal.imageBase64}
+                    alt="Prévia do produto"
+                    className="h-28 w-28 rounded-xl border border-orange-500/40 object-cover bg-black"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProductModal({ ...productModal, imageBase64: "" })
+                    }
+                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center shadow cursor-pointer"
+                    title="Remover foto"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
 
             <label className="flex items-center gap-2.5 text-xs text-zinc-200 cursor-pointer pt-1">

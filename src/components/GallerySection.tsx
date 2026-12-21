@@ -35,6 +35,10 @@ export function GallerySection() {
     return images.filter((img) => img.category === selectedCategory);
   }, [images, selectedCategory]);
 
+  if (loading || images.length === 0) {
+    return null;
+  }
+
   return (
     <section id="galeria" className="scroll-mt-24 space-y-6">
       <div className="space-y-1.5">

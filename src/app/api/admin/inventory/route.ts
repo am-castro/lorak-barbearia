@@ -44,6 +44,12 @@ export async function POST(request: NextRequest) {
         stockQty: Number(body.stockQty ?? 0),
         minStock: body.minStock !== undefined ? Number(body.minStock) : 3,
         active: body.active !== undefined ? Boolean(body.active) : true,
+        imageBase64:
+          body.imageBase64 === null
+            ? null
+            : typeof body.imageBase64 === "string"
+              ? body.imageBase64
+              : undefined,
       });
       return NextResponse.json({ product }, { status: 201 });
     }
