@@ -15,9 +15,8 @@ interface PublicProduct {
   id: string;
   name: string;
   category: string;
-  salePriceCents: number;
+  saleCents: number;
   stockQty: number;
-  active: boolean;
 }
 
 const DEFAULT_WHATSAPP = "85997464664";
@@ -90,7 +89,7 @@ export function LandingProductsSection() {
   const totalCents = useMemo(
     () =>
       cartItems.reduce(
-        (acc, item) => acc + item.product.salePriceCents * item.quantity,
+        (acc, item) => acc + item.product.saleCents * item.quantity,
         0
       ),
     [cartItems]
@@ -137,8 +136,8 @@ export function LandingProductsSection() {
     ];
 
     for (const { product, quantity } of cartItems) {
-      const subtotal = formatBRL(product.salePriceCents * quantity);
-      const unit = formatBRL(product.salePriceCents);
+      const subtotal = formatBRL(product.saleCents * quantity);
+      const unit = formatBRL(product.saleCents);
       lines.push(
         quantity > 1
           ? `• ${quantity}x ${product.name} — ${subtotal} (${unit} un.)`
@@ -171,7 +170,7 @@ export function LandingProductsSection() {
         <div className="space-y-1.5">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-orange-400 flex items-center gap-1.5">
             <ShoppingBag className="w-3.5 h-3.5" />
-            Loja Lorak
+            Loja da Selva
           </p>
           <h2 className="font-display text-3xl sm:text-4xl uppercase tracking-wide text-white">
             Produtos Exclusivos
@@ -231,7 +230,7 @@ export function LandingProductsSection() {
                     Valor
                   </p>
                   <p className="font-display text-2xl font-bold text-orange-400">
-                    {formatBRL(product.salePriceCents)}
+                    {formatBRL(product.saleCents)}
                   </p>
                 </div>
 
@@ -317,13 +316,13 @@ export function LandingProductsSection() {
                     {product.name}
                   </p>
                   <p className="text-xs text-zinc-400">
-                    {quantity}x {formatBRL(product.salePriceCents)}
+                    {quantity}x {formatBRL(product.saleCents)}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-3">
                   <span className="text-sm font-bold text-orange-400">
-                    {formatBRL(product.salePriceCents * quantity)}
+                    {formatBRL(product.saleCents * quantity)}
                   </span>
                   <div className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 p-0.5">
                     <button
@@ -397,6 +396,30 @@ export function LandingProductsSection() {
                 Enviar Pedido no WhatsApp
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Barra flutuante do carrinho no Mobile */}
+      {totalItems > 0 && (
+        <div className="fixed bottom-3 inset-x-3 z-40 sm:hidden">
+          <div className="rounded-2xl border border-emerald-500/50 bg-zinc-950/95 backdrop-blur-lg p-3 shadow-2xl shadow-black/80 flex items-center justify-between gap-3">
+            <a href="#carrinho-produtos" className="min-w-0 flex-1">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                Carrinho • {totalItems} {totalItems === 1 ? "item" : "itens"}
+              </p>
+              <p className="font-display text-xl font-bold text-white leading-tight">
+                {formatBRL(totalCents)}
+              </p>
+            </a>
+            <button
+              type="button"
+              onClick={handleSendWhatsApp}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wide text-zinc-950 hover:bg-emerald-400 active:scale-[0.98] transition shrink-0"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Pedir
+            </button>
           </div>
         </div>
       )}
