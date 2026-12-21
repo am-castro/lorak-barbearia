@@ -84,6 +84,13 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [errorMsg, setErrorMsg] = useState("");
   const [filter, setFilter] = useState<"upcoming" | "today" | "all" | "date">("upcoming");
   const [pickedDate, setPickedDate] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState<string>("all");
+  const [paidFilter, setPaidFilter] = useState<"all" | "paid" | "unpaid">("all");
+  const [originFilter, setOriginFilter] = useState<"all" | "scheduled" | "walkin">("all");
+  const [barberFilter, setBarberFilter] = useState<string>("all");
+  const [lastCreatedBooking, setLastCreatedBooking] =
+    useState<AppointmentRecord | null>(null);
 
   // Modal / form de cadastro + parser WhatsApp
   const [createOpen, setCreateOpen] = useState(false);
@@ -113,10 +120,39 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [rescheduleServiceIds, setRescheduleServiceIds] = useState<string[]>([]);
   const [mergingId, setMergingId] = useState<string | null>(null);
 
-  // Horários disponíveis dinâmicos para o modal Cadastrar Horário
+  // Horários disponíveis dinâmicos para o modal Cadastrar Horário (seleção múltipla)
   const [modalSlots, setModalSlots] = useState<string[]>([]);
+  const [selectedModalSlots, setSelectedModalSlots] = useState<string[]>([]);
   const [loadingModalSlots, setLoadingModalSlots] = useState(false);
   const [modalDayClosed, setModalDayClosed] = useState(false);
+
+  const inferredSlotStep = useMemo(() => {
+    if (modalSlots.length >= 2) {
+      const diff = timeToMinutes(modalSlots[1]) - timeToMinutes(modalSlots[0]);
+      if (diff >= 10 && diff <= 120) return diff;
+    }
+    return 30;
+  }, [modalSlots]);
+
+  function handleToggleModalSlot(slot: string) {
+    setSelectedModalSlots((prev) => {
+      const next = prev.includes(slot)
+        ? prev.filter((s) => s !== slot)
+        : [...prev, slot].sort((a, b) => a.localeCompare(b));
+      if (next.length === 0) {
+        setStartTime("");
+        setEndTime("");
+      } else if (next.length === 1) {
+        setStartTime(next[0]);
+        setEndTime(computeDefaultEndTime(next[0], selectedServiceIds));
+      } else {
+        setStartTime(next[0]);
+        const lastMin = timeToMinutes(next[next.length - 1]);
+        setEndTime(minutesToTime(lastMin + inferredSlotStep));
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (!createOpen || !date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
@@ -467,6 +503,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     setDate(getFortalezaNow().dateStr);
     setStartTime("");
     setEndTime("");
+    setSelectedModalSlots([]);
     setNotes("");
     setFormError("");
     if (services.length > 0) setSelectedServiceIds([services[0].id]);
@@ -514,6 +551,9 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
       }
 
       setCreateOpen(false);
+      if (data.appointment) {
+        setLastCreatedBooking(data.appointment as AppointmentRecord);
+      }
       await loadData();
     } catch (err) {
       setFormError(
@@ -779,20 +819,78 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
 
   const todayStr = getFortalezaNow().dateStr;
 
+  const hasExtraFilters =
+    searchQuery.trim() !== "" ||
+    paymentMethodFilter !== "all" ||
+    paidFilter !== "all" ||
+    originFilter !== "all" ||
+    barberFilter !== "all";
+
   const filtered = useMemo(() => {
+    let base = appointments;
     if (filter === "today") {
-      return appointments.filter((a) => a.date === todayStr);
-    }
-    if (filter === "date" && pickedDate) {
-      return appointments.filter((a) => a.date === pickedDate);
-    }
-    if (filter === "upcoming") {
-      return appointments.filter(
+      base = base.filter((a) => a.date === todayStr);
+    } else if (filter === "date" && pickedDate) {
+      base = base.filter((a) => a.date === pickedDate);
+    } else if (filter === "upcoming") {
+      base = base.filter(
         (a) => a.status === "confirmed" && a.date >= todayStr
       );
     }
-    return appointments;
-  }, [appointments, filter, pickedDate, todayStr]);
+
+    if (paidFilter === "paid") {
+      base = base.filter((a) => Boolean(a.paid));
+    } else if (paidFilter === "unpaid") {
+      base = base.filter((a) => !a.paid);
+    }
+
+    if (originFilter === "scheduled") {
+      base = base.filter((a) => a.origin !== "walkin");
+    } else if (originFilter === "walkin") {
+      base = base.filter((a) => a.origin === "walkin");
+    }
+
+    if (paymentMethodFilter !== "all") {
+      if (paymentMethodFilter === "none") {
+        base = base.filter(
+          (a) => Boolean(a.paid) && !a.paymentMethodName?.trim()
+        );
+      } else {
+        base = base.filter(
+          (a) =>
+            Boolean(a.paid) &&
+            (a.paymentMethodName ?? "").trim().toLowerCase() ===
+              paymentMethodFilter.toLowerCase()
+        );
+      }
+    }
+
+    if (barberFilter !== "all") {
+      base = base.filter((a) => a.barberId === barberFilter);
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      const qDigits = q.replace(/\D/g, "");
+      base = base.filter(
+        (a) =>
+          a.customerName.toLowerCase().includes(q) ||
+          (qDigits.length > 0 && a.phone.includes(qDigits))
+      );
+    }
+
+    return base;
+  }, [
+    appointments,
+    filter,
+    pickedDate,
+    todayStr,
+    paidFilter,
+    originFilter,
+    paymentMethodFilter,
+    barberFilter,
+    searchQuery,
+  ]);
 
   return (
     <div className="space-y-4">
@@ -834,6 +932,50 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         </button>
       </div>
 
+      {/* Banner de confirmação rápida no WhatsApp após cadastrar horário */}
+      {lastCreatedBooking && lastCreatedBooking.phone && (
+        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/12 p-3.5 flex flex-wrap items-center justify-between gap-3 animate-fade-in-up">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-emerald-200">
+              Horário cadastrado e bloqueado no site!
+            </p>
+            <p className="text-[11px] text-emerald-300/85 truncate">
+              {lastCreatedBooking.customerName} •{" "}
+              {formatDateBR(lastCreatedBooking.date)} ({lastCreatedBooking.startTime}–
+              {lastCreatedBooking.endTime})
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={`https://wa.me/55${lastCreatedBooking.phone}?text=${encodeURIComponent(
+                renderMessageTemplate(templates.appointmentConfirm, {
+                  clientName: lastCreatedBooking.customerName,
+                  clientPhone: formatPhoneDisplay(lastCreatedBooking.phone),
+                  appointmentDate: formatDateBR(lastCreatedBooking.date),
+                  appointmentTime: lastCreatedBooking.startTime,
+                  appointmentService: lastCreatedBooking.serviceName,
+                  appointmentBarber: lastCreatedBooking.barberName,
+                })
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-3.5 py-2 text-xs font-extrabold text-zinc-950 hover:brightness-110 transition"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              Confirmar no WhatsApp
+            </a>
+            <button
+              type="button"
+              onClick={() => setLastCreatedBooking(null)}
+              className="p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+              aria-label="Fechar"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Filtros */}
       <div className="flex flex-wrap items-center gap-2">
         {(
@@ -866,6 +1008,109 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
           }}
           className="rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-200 focus:border-orange-500 focus:outline-none"
         />
+      </div>
+
+      {/* Filtros avançados: Busca, Forma de Pagamento, Status Pagamento, Origem */}
+      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950/70 p-3 space-y-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Buscar cliente por nome ou telefone..."
+            className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-orange-500 focus:outline-none"
+          />
+          <select
+            value={paymentMethodFilter}
+            onChange={(e) => setPaymentMethodFilter(e.target.value)}
+            className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200"
+          >
+            <option value="all">Forma de pagamento: Todas</option>
+            {paymentMethods.map((pm) => (
+              <option key={pm.id} value={pm.name}>
+                Pagamento: {pm.name}
+              </option>
+            ))}
+            <option value="none">Pagamento: Sem forma (0%)</option>
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ["all", "Todos Pgto"],
+              ["paid", "Pagos"],
+              ["unpaid", "A pagar"],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setPaidFilter(val)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                paidFilter === val
+                  ? "bg-emerald-500 text-zinc-950 border-emerald-500"
+                  : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+
+          <span className="text-zinc-700 mx-0.5">|</span>
+
+          {(
+            [
+              ["all", "Todas Origens"],
+              ["scheduled", "Agendados"],
+              ["walkin", "Sem Agendamento"],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setOriginFilter(val)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                originFilter === val
+                  ? "bg-violet-500 text-zinc-950 border-violet-500"
+                  : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+
+          {barbers.length > 1 && (
+            <select
+              value={barberFilter}
+              onChange={(e) => setBarberFilter(e.target.value)}
+              className="rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-300"
+            >
+              <option value="all">Barbeiro: Todos</option>
+              {barbers.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {hasExtraFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setPaymentMethodFilter("all");
+                setPaidFilter("all");
+                setOriginFilter("all");
+                setBarberFilter("all");
+              }}
+              className="ml-auto text-[11px] font-bold text-orange-400 hover:text-orange-300 cursor-pointer"
+            >
+              Limpar ({filtered.length})
+            </button>
+          )}
+        </div>
       </div>
 
       {errorMsg && (
@@ -1037,15 +1282,17 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       {appt.paid ? "Editar Pgto ✓" : "Marcar Pago"}
                     </button>
                   )}
-                  <a
-                    href={waUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-emerald-400 hover:border-emerald-500/50 transition"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    WhatsApp
-                  </a>
+                  {appt.phone && (
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950 transition"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Confirmar no WhatsApp
+                    </a>
+                  )}
                   {!customersMap.has(appt.phone) && (
                     <button
                       type="button"
@@ -1254,38 +1501,27 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
               )}
 
               <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="text-xs text-zinc-300">Data *</label>
-                    <input
-                      type="date"
-                      required
-                      value={date}
-                      onChange={(e) => {
-                        setDate(e.target.value);
-                        setStartTime("");
-                        setEndTime("");
-                      }}
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-white focus:border-orange-500 focus:outline-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs text-zinc-300">Término *</label>
-                    <input
-                      type="time"
-                      required
-                      value={endTime}
-                      onChange={(e) => setEndTime(e.target.value)}
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-white focus:border-orange-500 focus:outline-none"
-                    />
-                  </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-zinc-300">Data *</label>
+                  <input
+                    type="date"
+                    required
+                    value={date}
+                    onChange={(e) => {
+                      setDate(e.target.value);
+                      setStartTime("");
+                      setEndTime("");
+                      setSelectedModalSlots([]);
+                    }}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white focus:border-orange-500 focus:outline-none"
+                  />
                 </div>
 
-                {/* Seleção apenas de horários disponíveis */}
+                {/* Seleção múltipla de horários disponíveis (bloqueia todos no site) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <label className="text-xs text-zinc-300">
-                      Horário de Início (apenas disponíveis) *
+                      Selecione 1 ou mais horários disponíveis *
                     </label>
                     {loadingModalSlots && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-400" />
@@ -1301,19 +1537,16 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       Nenhum horário disponível nesta data.
                     </div>
                   ) : (
-                    <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-1 rounded-xl border border-zinc-800/80 bg-zinc-900/50">
+                    <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto p-1.5 rounded-xl border border-zinc-800/80 bg-zinc-900/50">
                       {modalSlots.map((slot) => {
-                        const active = startTime === slot;
+                        const active =
+                          selectedModalSlots.includes(slot) ||
+                          (selectedModalSlots.length === 0 && startTime === slot);
                         return (
                           <button
                             key={slot}
                             type="button"
-                            onClick={() => {
-                              setStartTime(slot);
-                              setEndTime(
-                                computeDefaultEndTime(slot, selectedServiceIds)
-                              );
-                            }}
+                            onClick={() => handleToggleModalSlot(slot)}
                             className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer ${
                               active
                                 ? "bg-orange-500 text-zinc-950 border-orange-500"
@@ -1325,6 +1558,15 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                         );
                       })}
                     </div>
+                  )}
+
+                  {startTime && endTime && (
+                    <p className="text-[11px] text-emerald-400 font-semibold">
+                      Bloqueio no site: {startTime} até {endTime}
+                      {selectedModalSlots.length > 1
+                        ? ` (${selectedModalSlots.length} horários selecionados)`
+                        : ""}
+                    </p>
                   )}
                 </div>
 
