@@ -48,6 +48,16 @@ export async function POST(request: NextRequest) {
           ? Number(body.durationMinutes)
           : undefined,
       notes: body.notes ? String(body.notes) : "",
+      origin: body.origin === "walkin" ? "walkin" : "scheduled",
+      paid: body.paid !== undefined ? Boolean(body.paid) : undefined,
+      paymentMethodId: body.paymentMethodId
+        ? String(body.paymentMethodId)
+        : undefined,
+      paymentMethodName: body.paymentMethodName
+        ? String(body.paymentMethodName)
+        : undefined,
+      feePercent:
+        body.feePercent !== undefined ? Number(body.feePercent) : undefined,
     });
     return NextResponse.json({ appointment }, { status: 201 });
   } catch (error) {

@@ -63,7 +63,9 @@ export async function GET(request: NextRequest) {
           ? activeBarbers[0].id
           : barberId || "any";
 
-    const existing = await listAppointmentsByDate(date);
+    const existing = (await listAppointmentsByDate(date)).filter(
+      (a) => a.origin !== "walkin"
+    );
     const slots = generateTimeSlots(
       date,
       service.durationMinutes,

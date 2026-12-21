@@ -296,6 +296,52 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
   const avgTicketCents =
     totalCuts > 0 ? Math.round(totalRevenueCents / totalCuts) : 0;
 
+  // Comparativo: Com Agendamento vs Sem Agendamento (Avulso)
+  const originStats = useMemo(() => {
+    const calcNet = (a: AppointmentRecord) => {
+      const gross = a.priceCents || 0;
+      const fee =
+        typeof a.feeCents === "number"
+          ? a.feeCents
+          : Math.round(gross * ((a.feePercent ?? 0) / 100));
+      return Math.max(0, gross - fee);
+    };
+
+    const scheduledAll = confirmedInPeriod.filter((a) => a.origin !== "walkin");
+    const walkinAll = confirmedInPeriod.filter((a) => a.origin === "walkin");
+    const scheduledPaid = paidInPeriod.filter((a) => a.origin !== "walkin");
+    const walkinPaid = paidInPeriod.filter((a) => a.origin === "walkin");
+
+    const scheduledGrossCents = scheduledPaid.reduce(
+      (s, a) => s + (a.priceCents || 0),
+      0
+    );
+    const scheduledNetCents = scheduledPaid.reduce((s, a) => s + calcNet(a), 0);
+    const walkinGrossCents = walkinPaid.reduce(
+      (s, a) => s + (a.priceCents || 0),
+      0
+    );
+    const walkinNetCents = walkinPaid.reduce((s, a) => s + calcNet(a), 0);
+    const totalNet = scheduledNetCents + walkinNetCents;
+
+    return {
+      scheduled: {
+        count: scheduledAll.length,
+        paidCount: scheduledPaid.length,
+        grossCents: scheduledGrossCents,
+        netCents: scheduledNetCents,
+        pct: totalNet > 0 ? Math.round((scheduledNetCents / totalNet) * 100) : 0,
+      },
+      walkin: {
+        count: walkinAll.length,
+        paidCount: walkinPaid.length,
+        grossCents: walkinGrossCents,
+        netCents: walkinNetCents,
+        pct: totalNet > 0 ? Math.round((walkinNetCents / totalNet) * 100) : 0,
+      },
+    };
+  }, [confirmedInPeriod, paidInPeriod]);
+
   // Métodos de pagamento mais usados no período (entre os pagos)
   const paymentMethodStats = useMemo(() => {
     const map = new Map<
@@ -757,6 +803,77 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
                 </div>
               );
             })}
+          </div>
+        )}
+      </section>
+
+      {/* Comparativo: Com Agendamento vs Sem Agendamento (Avulso) */}
+      <section
+        className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-3.5 animate-fade-in-up"
+        style={{ animationDelay: "260ms" }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-lg uppercase tracking-wide text-white">
+              Agendamento vs Sem Agendamento
+            </h3>
+            <p className="text-[11px] text-zinc-400">
+              Lucro líquido e volume de cortes pagos por origem no período
+            </p>
+          </div>
+          <span className="text-[11px] font-bold text-zinc-400">
+            {originStats.scheduled.count + originStats.walkin.count} cortes
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="rounded-xl border border-orange-500/30 bg-orange-500/[0.05] p-3.5 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-orange-400">
+                Via Agendamento
+              </span>
+              <span className="text-[11px] font-bold text-orange-300">
+                {originStats.scheduled.pct}%
+              </span>
+            </div>
+            <p className="font-display text-2xl font-bold text-white">
+              {formatPriceBRL(originStats.scheduled.netCents)}
+            </p>
+            <p className="text-[11px] text-zinc-400">
+              {originStats.scheduled.paidCount} pagos ({originStats.scheduled.count}{" "}
+              total) • Bruto {formatPriceBRL(originStats.scheduled.grossCents)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-violet-500/30 bg-violet-500/[0.06] p-3.5 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
+                Sem Agendamento (Avulso)
+              </span>
+              <span className="text-[11px] font-bold text-violet-300">
+                {originStats.walkin.pct}%
+              </span>
+            </div>
+            <p className="font-display text-2xl font-bold text-white">
+              {formatPriceBRL(originStats.walkin.netCents)}
+            </p>
+            <p className="text-[11px] text-zinc-400">
+              {originStats.walkin.paidCount} pagos ({originStats.walkin.count}{" "}
+              total) • Bruto {formatPriceBRL(originStats.walkin.grossCents)}
+            </p>
+          </div>
+        </div>
+
+        {(originStats.scheduled.netCents > 0 || originStats.walkin.netCents > 0) && (
+          <div className="h-2.5 w-full rounded-full overflow-hidden bg-zinc-900 flex">
+            <div
+              className="h-full bg-orange-500 transition-all duration-500"
+              style={{ width: `${originStats.scheduled.pct}%` }}
+            />
+            <div
+              className="h-full bg-violet-500 transition-all duration-500"
+              style={{ width: `${originStats.walkin.pct}%` }}
+            />
           </div>
         )}
       </section>

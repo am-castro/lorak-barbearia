@@ -121,6 +121,86 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [freeSlotsClosed, setFreeSlotsClosed] = useState(false);
   const [copiedFreeSlots, setCopiedFreeSlots] = useState(false);
 
+  // Modal de Corte sem Agendamento (Avulso / Balcão)
+  const [walkInOpen, setWalkInOpen] = useState(false);
+  const [walkInName, setWalkInName] = useState("");
+  const [walkInPhone, setWalkInPhone] = useState("");
+  const [walkInServiceIds, setWalkInServiceIds] = useState<string[]>([]);
+  const [walkInBarberId, setWalkInBarberId] = useState("");
+  const [walkInDate, setWalkInDate] = useState("");
+  const [walkInPaid, setWalkInPaid] = useState(true);
+  const [walkInPaymentMethodId, setWalkInPaymentMethodId] = useState("");
+  const [walkInNotes, setWalkInNotes] = useState("");
+  const [savingWalkIn, setSavingWalkIn] = useState(false);
+  const [walkInError, setWalkInError] = useState("");
+
+  function openWalkInModal() {
+    const now = getFortalezaNow();
+    setWalkInName("");
+    setWalkInPhone("");
+    setWalkInServiceIds(services[0] ? [services[0].id] : []);
+    setWalkInBarberId(barbers[0]?.id ?? "");
+    setWalkInDate(now.dateStr);
+    setWalkInPaid(true);
+    setWalkInPaymentMethodId(paymentMethods[0]?.id ?? "");
+    setWalkInNotes("");
+    setWalkInError("");
+    setWalkInOpen(true);
+  }
+
+  async function handleCreateWalkIn(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingWalkIn(true);
+    setWalkInError("");
+    try {
+      const now = getFortalezaNow();
+      const currentHHMM = now.timeStr;
+      const chosenIds =
+        walkInServiceIds.length > 0
+          ? walkInServiceIds
+          : services[0]
+            ? [services[0].id]
+            : ["geral"];
+      const pm = paymentMethods.find((m) => m.id === walkInPaymentMethodId);
+      const headers = await getAuthHeaders();
+      const res = await fetch("/api/admin/appointments", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origin: "walkin",
+          customerName: walkInName.trim() || "Cliente Avulso",
+          phone: walkInPhone.trim(),
+          serviceId: chosenIds[0],
+          serviceIds: chosenIds,
+          barberId: walkInBarberId || barbers[0]?.id || "geral",
+          date: walkInDate || now.dateStr,
+          startTime: currentHHMM,
+          notes: walkInNotes.trim(),
+          paid: walkInPaid,
+          ...(walkInPaid && pm
+            ? {
+                paymentMethodId: pm.id,
+                paymentMethodName: pm.name,
+                feePercent: pm.feePercent,
+              }
+            : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Erro ao registrar corte sem agendamento.");
+      }
+      setWalkInOpen(false);
+      await loadData();
+    } catch (err) {
+      setWalkInError(
+        err instanceof Error ? err.message : "Erro ao registrar corte."
+      );
+    } finally {
+      setSavingWalkIn(false);
+    }
+  }
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setErrorMsg("");
@@ -674,7 +754,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
 
   return (
     <div className="space-y-4">
-      {/* Topo com botão Novo Agendamento + Horários Livres */}
+      {/* Topo com botão Novo Agendamento + Corte Avulso + Horários Livres */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
@@ -683,6 +763,15 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         >
           <Plus className="w-4 h-4 stroke-[3]" />
           Cadastrar Horário
+        </button>
+
+        <button
+          type="button"
+          onClick={openWalkInModal}
+          className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 rounded-xl border border-violet-500/45 bg-violet-500/15 px-3.5 py-2.5 text-xs font-extrabold text-violet-300 hover:bg-violet-500 hover:text-zinc-950 transition cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5 stroke-[3]" />
+          Sem Agendamento
         </button>
 
         <button
@@ -796,6 +885,11 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       >
                         {isConfirmed ? "Confirmado" : "Cancelado"}
                       </span>
+                      {appt.origin === "walkin" && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-violet-500/20 text-violet-300 border border-violet-500/35">
+                          Sem Agendamento
+                        </span>
+                      )}
                       {isConfirmed && (
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
@@ -840,10 +934,12 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                     <Clock className="w-3.5 h-3.5 text-orange-500" />
                     {appt.startTime} - {appt.endTime} ({appt.durationMinutes}m)
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-zinc-400">
-                    <User className="w-3.5 h-3.5 text-orange-500" />
-                    {formatPhoneDisplay(appt.phone)}
-                  </span>
+                  {appt.phone && (
+                    <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                      <User className="w-3.5 h-3.5 text-orange-500" />
+                      {formatPhoneDisplay(appt.phone)}
+                    </span>
+                  )}
                 </div>
 
                 {appt.notes && (
@@ -1711,6 +1807,190 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                 Salvar alterações
               </button>
             </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: CORTE SEM AGENDAMENTO (AVULSO) */}
+      {walkInOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4">
+          <form
+            onSubmit={handleCreateWalkIn}
+            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-violet-500/35 bg-zinc-950 p-5 sm:p-6 max-h-[92vh] overflow-y-auto space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+              <div>
+                <h3 className="font-display text-lg uppercase tracking-wide text-white">
+                  Corte sem Agendamento
+                </h3>
+                <p className="text-[11px] text-violet-300">
+                  Contabiliza no financeiro sem bloquear a grade de horários.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWalkInOpen(false)}
+                className="p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {walkInError && (
+              <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">
+                {walkInError}
+              </div>
+            )}
+
+            {/* Seleção de 1 ou mais serviços */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-zinc-300">
+                Serviço(s) realizado(s) *
+              </label>
+              <div className="grid grid-cols-1 gap-1.5 max-h-40 overflow-y-auto pr-1">
+                {services.map((s) => {
+                  const selected = walkInServiceIds.includes(s.id);
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() =>
+                        setWalkInServiceIds((prev) =>
+                          prev.includes(s.id)
+                            ? prev.filter((id) => id !== s.id)
+                            : [...prev, s.id]
+                        )
+                      }
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                        selected
+                          ? "border-violet-500 bg-violet-500/15 text-white"
+                          : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      <span>{s.name}</span>
+                      <span className="text-orange-400 font-bold">
+                        {formatPriceBRL(s.priceCents)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {walkInServiceIds.length > 0 && (
+                <p className="text-[11px] text-emerald-400 font-bold text-right">
+                  Total:{" "}
+                  {formatPriceBRL(
+                    services
+                      .filter((s) => walkInServiceIds.includes(s.id))
+                      .reduce((sum, s) => sum + s.priceCents, 0)
+                  )}
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="text-[11px] text-zinc-400">Barbeiro</label>
+                <select
+                  value={walkInBarberId}
+                  onChange={(e) => setWalkInBarberId(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white"
+                >
+                  {barbers.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] text-zinc-400">Data</label>
+                <input
+                  type="date"
+                  value={walkInDate}
+                  onChange={(e) => setWalkInDate(e.target.value)}
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="text-[11px] text-zinc-400">
+                  Nome (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={walkInName}
+                  onChange={(e) => setWalkInName(e.target.value)}
+                  placeholder="Cliente Avulso"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] text-zinc-400">
+                  Telefone (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={walkInPhone}
+                  onChange={(e) => setWalkInPhone(e.target.value)}
+                  placeholder="(85) 99999-9999"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2.5">
+              <label className="flex items-center gap-2 text-xs font-semibold text-zinc-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={walkInPaid}
+                  onChange={(e) => setWalkInPaid(e.target.checked)}
+                  className="accent-emerald-500 w-4 h-4"
+                />
+                Já foi pago
+              </label>
+
+              {walkInPaid && paymentMethods.length > 0 && (
+                <div className="space-y-1">
+                  <label className="text-[11px] text-zinc-400">
+                    Forma de pagamento
+                  </label>
+                  <select
+                    value={walkInPaymentMethodId}
+                    onChange={(e) => setWalkInPaymentMethodId(e.target.value)}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  >
+                    <option value="">Sem forma (0% taxa)</option>
+                    {paymentMethods.map((pm) => (
+                      <option key={pm.id} value={pm.id}>
+                        {pm.name} (
+                        {pm.feePercent > 0
+                          ? `-${String(pm.feePercent).replace(".", ",")}%`
+                          : "0%"}
+                        )
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <input
+              type="text"
+              value={walkInNotes}
+              onChange={(e) => setWalkInNotes(e.target.value)}
+              placeholder="Observação (opcional)"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white"
+            />
+
+            <button
+              type="submit"
+              disabled={savingWalkIn}
+              className="w-full rounded-xl bg-violet-500 py-3 text-xs font-extrabold uppercase tracking-wider text-zinc-950 hover:bg-violet-400 disabled:opacity-50 transition cursor-pointer"
+            >
+              {savingWalkIn ? "Registrando..." : "Registrar Corte Avulso"}
+            </button>
           </form>
         </div>
       )}
