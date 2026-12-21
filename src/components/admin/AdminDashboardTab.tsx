@@ -11,6 +11,7 @@ import {
   Crown,
   DollarSign,
   Gift,
+  HardDrive,
   Loader2,
   Package,
   Receipt,
@@ -43,6 +44,7 @@ import { AdminBarberReportsSection } from "@/components/admin/AdminBarberReports
 
 interface AdminDashboardTabProps {
   getAuthHeaders: () => Promise<Record<string, string>>;
+  onOpenBackups?: () => void;
 }
 
 type PeriodMode = "day" | "week" | "month" | "year" | "custom";
@@ -79,7 +81,11 @@ const WEEKDAY_FULL_LABELS = [
   "Sábado",
 ];
 
-export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
+export function AdminDashboardTab({
+  getAuthHeaders,
+  onOpenBackups,
+}: AdminDashboardTabProps) {
+  const [hasTodayBackup, setHasTodayBackup] = useState<boolean>(true);
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -113,12 +119,15 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
     setLoading(true);
     try {
       const headers = await getAuthHeaders();
-      const [apptsRes, custRes, setRes, invRes] = await Promise.all([
+      const [apptsRes, custRes, setRes, invRes, snapRes] = await Promise.all([
         fetch("/api/admin/appointments", { headers, cache: "no-store" }),
         fetch("/api/admin/customers", { headers, cache: "no-store" }),
         fetch("/api/settings", { cache: "no-store" }),
         fetch("/api/admin/inventory", { headers, cache: "no-store" }),
+        fetch("/api/admin/backup?list=snapshots", { headers, cache: "no-store" }),
       ]);
+      const todayStr = getFortalezaNow().dateStr;
+      let backedUpToday = false;
       if (apptsRes.ok) {
         const d = await apptsRes.json();
         setAppointments(Array.isArray(d.appointments) ? d.appointments : []);
@@ -135,7 +144,26 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
             ...s.settings.messageTemplates,
           });
         }
+        const driveAt = s?.settings?.lastDriveBackupAt;
+        if (typeof driveAt === "string" && driveAt) {
+          try {
+            const driveDay = new Intl.DateTimeFormat("en-CA", {
+              timeZone: "America/Fortaleza",
+            }).format(new Date(driveAt));
+            if (driveDay === todayStr) backedUpToday = true;
+          } catch {
+            // ignore
+          }
+        }
       }
+      if (snapRes.ok) {
+        const sn = await snapRes.json();
+        const snaps = Array.isArray(sn?.snapshots) ? sn.snapshots : [];
+        if (snaps.some((x: { id?: string }) => x?.id === todayStr)) {
+          backedUpToday = true;
+        }
+      }
+      setHasTodayBackup(backedUpToday);
       if (invRes.ok) {
         const inv = await invRes.json();
         setProducts(Array.isArray(inv.products) ? inv.products : []);
@@ -545,6 +573,32 @@ export function AdminDashboardTab({ getAuthHeaders }: AdminDashboardTabProps) {
 
   return (
     <div key={`${period}-${startDate}-${endDate}`} className="space-y-5">
+      {/* Alerta caso o backup de hoje ainda não tenha sido realizado */}
+      {!hasTodayBackup && (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-fade-in-up">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <HardDrive className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-amber-200">
+                Backup de hoje ainda não realizado
+              </p>
+              <p className="text-[11px] text-amber-300/80">
+                Salve um backup em Config → Backups para manter seus dados protegidos.
+              </p>
+            </div>
+          </div>
+          {onOpenBackups && (
+            <button
+              type="button"
+              onClick={onOpenBackups}
+              className="rounded-xl bg-amber-400 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-zinc-950 hover:bg-amber-300 transition cursor-pointer shrink-0"
+            >
+              Fazer Backup
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Cabeçalho + Filtros de Período */}
       <div className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 space-y-3 animate-fade-in-up">
         <div className="flex items-center justify-between gap-2">

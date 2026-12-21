@@ -59,6 +59,9 @@ export default function AdminPage() {
   const authRef = useRef<Auth | null>(null);
 
   const [activeTab, setActiveTab] = useState<AdminTabKey>("dashboard");
+  const [configSubTab, setConfigSubTab] = useState<
+    "access" | "hours" | "backup"
+  >("access");
   const [showIosTip, setShowIosTip] = useState(false);
   const [unseenChangelog, setUnseenChangelog] = useState<ChangelogEntry[]>([]);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
@@ -416,7 +419,13 @@ export default function AdminPage() {
         )}
 
         {activeTab === "dashboard" && (
-          <AdminDashboardTab getAuthHeaders={getAuthHeaders} />
+          <AdminDashboardTab
+            getAuthHeaders={getAuthHeaders}
+            onOpenBackups={() => {
+              setConfigSubTab("backup");
+              setActiveTab("access");
+            }}
+          />
         )}
         {activeTab === "agenda" && (
           <AdminAgendaTab getAuthHeaders={getAuthHeaders} />
@@ -434,7 +443,10 @@ export default function AdminPage() {
           <AdminGalleryTab getAuthHeaders={getAuthHeaders} />
         )}
         {activeTab === "access" && (
-          <AdminAccessTab getAuthHeaders={getAuthHeaders} />
+          <AdminAccessTab
+            getAuthHeaders={getAuthHeaders}
+            initialSubTab={configSubTab}
+          />
         )}
       </main>
 

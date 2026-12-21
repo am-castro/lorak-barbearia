@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Calendar,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Loader2,
@@ -270,47 +271,38 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
 
   return (
     <div className="space-y-4">
-      {/* Alerta de Clientes Inativos (Sumidos há X+ meses) */}
-      <section className="rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-500/12 via-zinc-950 to-zinc-950 p-4 space-y-3 animate-fade-in-up">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <h2 className="text-sm font-bold text-white">
-                Alerta de Clientes Inativos
-              </h2>
-              <p className="text-xs text-zinc-400">
-                {inactiveClients.length > 0
-                  ? `${inactiveClients.length} cliente(s) não corta(m) há ${inactiveMonths} ${inactiveMonths === 1 ? "mês" : "meses"} ou mais.`
-                  : `Nenhum cliente sumido há ${inactiveMonths}+ ${inactiveMonths === 1 ? "mês" : "meses"}!`}
-              </p>
+      {/* Alerta de Clientes Inativos (verde compacto quando todos estão ativos) */}
+      {inactiveClients.length === 0 ? (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-emerald-300 animate-fade-in-up">
+          <span className="inline-flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            Todos os clientes estão ativos
+          </span>
+          <span className="text-[11px] text-emerald-400/80 shrink-0">
+            Alerta: {inactiveMonths} {inactiveMonths === 1 ? "mês" : "meses"}
+          </span>
+        </div>
+      ) : (
+        <section className="rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-500/12 via-zinc-950 to-zinc-950 p-4 space-y-3 animate-fade-in-up">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-sm font-bold text-white">
+                  Alerta de Clientes Inativos
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  {inactiveClients.length} cliente(s) não corta(m) há{" "}
+                  {inactiveMonths} {inactiveMonths === 1 ? "mês" : "meses"} ou
+                  mais.{" "}
+                  <span className="text-zinc-500">
+                    (Tempo ajustável em Config → Ajustes)
+                  </span>
+                </p>
+              </div>
             </div>
           </div>
-          {savingMonths && (
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
-          )}
-        </div>
 
-        {/* Seletor de X meses */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-zinc-400 mr-1">Alertar após:</span>
-          {[1, 2, 3, 6].map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => handleChangeInactiveMonths(m)}
-              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
-                inactiveMonths === m
-                  ? "bg-amber-400 text-zinc-950 border-amber-400"
-                  : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-amber-500/50"
-              }`}
-            >
-              {m} {m === 1 ? "mês" : "meses"}
-            </button>
-          ))}
-        </div>
-
-        {inactiveClients.length > 0 && (
           <div className="space-y-2 pt-1 max-h-56 overflow-y-auto pr-1">
             {inactiveClients.slice(0, 8).map((c) => {
               const waMsg = renderMessageTemplate(templates.inactiveClient, {
@@ -349,8 +341,8 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
               );
             })}
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* Ações + Busca */}
       <div className="flex items-center gap-2">
