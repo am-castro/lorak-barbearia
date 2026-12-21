@@ -287,7 +287,7 @@ export function AdminFinanceTab({ getAuthHeaders }: AdminFinanceTabProps) {
           className="flex-1 inline-flex items-center justify-center gap-2 rounded-2xl bg-orange-500 py-3 px-4 text-xs font-extrabold uppercase tracking-wider text-zinc-950 hover:bg-orange-400 transition cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          Lançar Gasto / Recorrente
+          Novo Gasto
         </button>
         <input
           type="month"
