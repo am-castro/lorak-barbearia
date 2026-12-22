@@ -38,6 +38,10 @@ export async function PATCH(
         body.feePercent !== undefined ? Number(body.feePercent) : undefined,
       tipCents:
         body.tipCents !== undefined ? Number(body.tipCents) : undefined,
+      discountCents:
+        body.discountCents !== undefined
+          ? Number(body.discountCents)
+          : undefined,
       notes: typeof body.notes === "string" ? body.notes : undefined,
       rejectionReason:
         typeof body.rejectionReason === "string"

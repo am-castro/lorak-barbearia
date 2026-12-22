@@ -4,6 +4,7 @@ export interface MessageTemplatesConfig {
   inactiveClient: string;
   loyalClient: string;
   appointmentConfirm: string;
+  birthdayClient: string;
 }
 
 export const DEFAULT_MESSAGE_TEMPLATES: MessageTemplatesConfig = {
@@ -13,6 +14,8 @@ export const DEFAULT_MESSAGE_TEMPLATES: MessageTemplatesConfig = {
     "Olá {client.name}! 🏆 Aqui é da {barbershop.name}! Você completou {client.cuts} atendimentos conosco e queremos te agradecer com um presente especial no seu próximo corte! 💈",
   appointmentConfirm:
     "Olá {client.name}! Seu horário de {appointment.service} na {barbershop.name} está confirmado para {appointment.date} às {appointment.time} com {appointment.barber}. Te aguardamos! 💈",
+  birthdayClient:
+    "Parabéns, {client.name}! 🎉🎂 A equipe da {barbershop.name} deseja um feliz aniversário cheio de saúde, conquistas e estilo! Venha comemorar dando aquele tapa no visual com a gente. 💈 {booking.url}",
 };
 
 export interface MacroDefinition {

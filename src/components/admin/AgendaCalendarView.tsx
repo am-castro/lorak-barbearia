@@ -483,7 +483,9 @@ export function AgendaCalendarView({
               const isCompact = height < 54;
               const isPending = appt.status === "pending";
               const isWalkIn = appt.origin === "walkin";
-              const totalWithTip = (appt.priceCents || 0) + (appt.paid ? appt.tipCents || 0 : 0);
+              const totalWithTip =
+                Math.max(0, (appt.priceCents || 0) - (appt.paid ? appt.discountCents || 0 : 0)) +
+                (appt.paid ? appt.tipCents || 0 : 0);
 
               const cardStyle = isPending
                 ? "border-amber-500/55 bg-[#1a160c] border-l-amber-400"

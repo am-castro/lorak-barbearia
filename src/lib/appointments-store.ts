@@ -52,6 +52,7 @@ export interface AppointmentRecord {
   feePercent?: number;
   feeCents?: number;
   tipCents?: number;
+  discountCents?: number;
   netCents?: number;
   rejectionReason?: string;
   createdAt: string;
@@ -87,6 +88,7 @@ export interface AdminUpdateAppointmentInput {
   paymentMethodName?: string;
   feePercent?: number;
   tipCents?: number;
+  discountCents?: number;
   notes?: string;
   rejectionReason?: string;
 }
@@ -422,6 +424,7 @@ export async function adminUpdateAppointment(
     feePercent: existingFeePct,
     feeCents: existingFeeCents,
     tipCents: existingTipCents,
+    discountCents: existingDiscountCents,
     netCents: existingNetCents,
     serviceIds: existingServiceIds,
     serviceNames: existingServiceNames,
@@ -457,7 +460,8 @@ export async function adminUpdateAppointment(
       updates.paid === true ||
       updates.feePercent !== undefined ||
       updates.paymentMethodName !== undefined ||
-      updates.tipCents !== undefined;
+      updates.tipCents !== undefined ||
+      updates.discountCents !== undefined;
     const recalcAmounts = hasIncomingPaymentMeta || serviceChanged;
     const rawTip =
       updates.tipCents !== undefined
@@ -467,7 +471,15 @@ export async function adminUpdateAppointment(
       Number.isFinite(rawTip) && rawTip > 0
         ? Math.min(100_000_00, Math.round(rawTip))
         : 0;
-    const grossCents = nextPriceCents + tipCents;
+    const rawDiscount =
+      updates.discountCents !== undefined
+        ? Number(updates.discountCents)
+        : Number(existingDiscountCents ?? 0);
+    const discountCents =
+      Number.isFinite(rawDiscount) && rawDiscount > 0
+        ? Math.min(nextPriceCents, Math.round(rawDiscount))
+        : 0;
+    const grossCents = Math.max(0, nextPriceCents - discountCents) + tipCents;
     const rawFee = hasIncomingPaymentMeta
       ? Number(updates.feePercent ?? existingFeePct ?? 0)
       : Number(existingFeePct ?? 0);
@@ -494,6 +506,7 @@ export async function adminUpdateAppointment(
       ...(pmId ? { paymentMethodId: pmId } : {}),
       ...(pmName ? { paymentMethodName: pmName } : {}),
       ...(tipCents > 0 ? { tipCents } : {}),
+      ...(discountCents > 0 ? { discountCents } : {}),
       feePercent,
       feeCents,
       netCents,

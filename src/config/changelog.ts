@@ -12,9 +12,28 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.13.1";
+export const APP_VERSION = "1.14.0";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.14.0",
+    date: "22/12/2026",
+    title: "Desconto no Pagamento, Aniversários e Calendário Mensal",
+    items: [
+      {
+        type: "feature",
+        text: "Opção de aplicar desconto (em reais ou atalhos -R$5, -R$10, -10%) ao marcar um atendimento como pago, com cálculo automático do líquido e resumo de descontos no Dashboard.",
+      },
+      {
+        type: "feature",
+        text: "Campo opcional de data de aniversário no cadastro/edição de clientes e alerta automático de Aniversariantes do Dia no Painel e na aba Clientes.",
+      },
+      {
+        type: "feature",
+        text: "Calendário Mensal de Aniversários na aba Clientes com navegação por mês e envio de parabéns em 1 clique no WhatsApp usando modelo editável em Config → Ajustes.",
+      },
+    ],
+  },
   {
     version: "1.13.1",
     date: "22/12/2026",

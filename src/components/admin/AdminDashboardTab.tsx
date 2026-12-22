@@ -307,7 +307,10 @@ export function AdminDashboardTab({
   const collectedRevenueCents = useMemo(
     () =>
       paidInPeriod.reduce(
-        (sum, a) => sum + (a.priceCents || 0) + (a.tipCents || 0),
+        (sum, a) =>
+          sum +
+          Math.max(0, (a.priceCents || 0) - (a.discountCents || 0)) +
+          (a.tipCents || 0),
         0
       ),
     [paidInPeriod]
@@ -317,7 +320,9 @@ export function AdminDashboardTab({
       paidInPeriod.reduce((sum, a) => {
         if (typeof a.feeCents === "number") return sum + a.feeCents;
         const pct = a.feePercent ?? 0;
-        const gross = (a.priceCents || 0) + (a.tipCents || 0);
+        const gross =
+          Math.max(0, (a.priceCents || 0) - (a.discountCents || 0)) +
+          (a.tipCents || 0);
         return sum + Math.round(gross * (pct / 100));
       }, 0),
     [paidInPeriod]
@@ -330,6 +335,20 @@ export function AdminDashboardTab({
     () => paidInPeriod.filter((a) => (a.tipCents || 0) > 0).length,
     [paidInPeriod]
   );
+  const totalDiscountsCents = useMemo(
+    () => paidInPeriod.reduce((sum, a) => sum + (a.discountCents || 0), 0),
+    [paidInPeriod]
+  );
+  const discountedCount = useMemo(
+    () => paidInPeriod.filter((a) => (a.discountCents || 0) > 0).length,
+    [paidInPeriod]
+  );
+  const birthdayClientsToday = useMemo(() => {
+    const todayMmDd = todayIso.slice(5, 10);
+    return customers.filter(
+      (c) => c.birthDate && c.birthDate.slice(5, 10) === todayMmDd
+    );
+  }, [customers, todayIso]);
   const netCollectedCents = Math.max(0, collectedRevenueCents - totalFeesCents);
   const expectedRevenueCents = useMemo(
     () => unpaidInPeriod.reduce((sum, a) => sum + (a.priceCents || 0), 0),
@@ -342,7 +361,9 @@ export function AdminDashboardTab({
   // Comparativo: Com Agendamento vs Sem Agendamento (Avulso)
   const originStats = useMemo(() => {
     const calcNet = (a: AppointmentRecord) => {
-      const gross = (a.priceCents || 0) + (a.tipCents || 0);
+      const gross =
+        Math.max(0, (a.priceCents || 0) - (a.discountCents || 0)) +
+        (a.tipCents || 0);
       const fee =
         typeof a.feeCents === "number"
           ? a.feeCents
@@ -356,12 +377,18 @@ export function AdminDashboardTab({
     const walkinPaid = paidInPeriod.filter((a) => a.origin === "walkin");
 
     const scheduledGrossCents = scheduledPaid.reduce(
-      (s, a) => s + (a.priceCents || 0) + (a.tipCents || 0),
+      (s, a) =>
+        s +
+        Math.max(0, (a.priceCents || 0) - (a.discountCents || 0)) +
+        (a.tipCents || 0),
       0
     );
     const scheduledNetCents = scheduledPaid.reduce((s, a) => s + calcNet(a), 0);
     const walkinGrossCents = walkinPaid.reduce(
-      (s, a) => s + (a.priceCents || 0) + (a.tipCents || 0),
+      (s, a) =>
+        s +
+        Math.max(0, (a.priceCents || 0) - (a.discountCents || 0)) +
+        (a.tipCents || 0),
       0
     );
     const walkinNetCents = walkinPaid.reduce((s, a) => s + calcNet(a), 0);
@@ -607,6 +634,47 @@ export function AdminDashboardTab({
 
   return (
     <div key={`${period}-${startDate}-${endDate}`} className="space-y-5">
+      {/* Alerta de Aniversariantes de Hoje */}
+      {birthdayClientsToday.length > 0 && (
+        <div className="rounded-2xl border border-pink-500/40 bg-pink-500/10 px-4 py-3.5 space-y-2.5 animate-fade-in-up">
+          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-pink-300">
+            <Gift className="w-4 h-4 text-pink-400 shrink-0" />
+            🎂 Aniversariante(s) de Hoje ({birthdayClientsToday.length})
+          </div>
+          <div className="space-y-2">
+            {birthdayClientsToday.map((c) => {
+              const msg = renderMessageTemplate(templates.birthdayClient, {
+                clientName: c.name,
+                clientPhone: formatPhoneDisplay(c.phone),
+              });
+              return (
+                <div
+                  key={c.phone}
+                  className="rounded-xl border border-pink-500/25 bg-zinc-950/70 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <span className="font-bold text-white">
+                    🎉 {c.name}{" "}
+                    <span className="text-zinc-400 font-normal">
+                      ({formatPhoneDisplay(c.phone)})
+                    </span>
+                  </span>
+                  <a
+                    href={`https://wa.me/55${c.phone}?text=${encodeURIComponent(
+                      msg
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-1.5 text-[11px] font-extrabold text-zinc-950 hover:brightness-110 transition"
+                  >
+                    Enviar Parabéns no WhatsApp
+                  </a>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Lembrete de Gastos Recorrentes (Mensais / Anuais) */}
       {dueRecurringExpenses.length > 0 && (
         <div className="rounded-2xl border border-violet-500/40 bg-violet-500/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-fade-in-up">
@@ -757,6 +825,10 @@ export function AdminDashboardTab({
             <p className={totalTipsCents > 0 ? "text-emerald-400 font-semibold" : "text-zinc-500"}>
               Gorjetas: +{formatPriceBRL(totalTipsCents)}
               {tippedCount > 0 ? ` (${tippedCount})` : ""}
+            </p>
+            <p className={totalDiscountsCents > 0 ? "text-amber-400 font-semibold" : "text-zinc-500"}>
+              Descontos: -{formatPriceBRL(totalDiscountsCents)}
+              {discountedCount > 0 ? ` (${discountedCount})` : ""}
             </p>
             <p className={totalFeesCents > 0 ? "text-rose-400 font-semibold" : "text-zinc-500"}>
               Taxas: -{formatPriceBRL(totalFeesCents)}

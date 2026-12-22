@@ -3,10 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Cake,
   Calendar,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
+  List,
   Loader2,
   MessageCircle,
   Pencil,
@@ -37,12 +41,52 @@ interface UnifiedClient {
   phone: string;
   name: string;
   notes: string;
+  birthDate?: string;
   isRegistered: boolean;
   totalCuts: number;
   totalSpentCents: number;
   lastVisitDate: string | null; // "YYYY-MM-DD"
   daysSinceLastVisit: number | null;
   history: AppointmentRecord[];
+}
+
+const MONTH_NAMES_PT = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
+
+const WEEKDAY_SHORT_PT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+
+function formatBirthDayMonth(iso?: string): string | null {
+  if (!iso || iso.length < 10) return null;
+  const [, m, d] = iso.split("-");
+  if (!m || !d) return null;
+  return `${d}/${m}`;
+}
+
+function isBirthdayToday(birthDate: string | undefined, todayIso: string): boolean {
+  if (!birthDate || birthDate.length < 10 || todayIso.length < 10) return false;
+  return birthDate.slice(5, 10) === todayIso.slice(5, 10);
+}
+
+function getMonthCalendarCells(year: number, monthIndex: number): Array<number | null> {
+  const firstWeekday = new Date(Date.UTC(year, monthIndex, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  const cells: Array<number | null> = [];
+  for (let i = 0; i < firstWeekday; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
 }
 
 function formatDateBRShort(iso: string): string {
@@ -77,11 +121,16 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
     phone: string;
     name: string;
     notes: string;
+    birthDate: string;
     isEdit: boolean;
   } | null>(null);
   const [savingModal, setSavingModal] = useState(false);
 
   const todayIso = useMemo(() => getFortalezaNow().dateStr, []);
+  const [viewMode, setViewMode] = useState<"list" | "birthdays">("list");
+  const [calYear, setCalYear] = useState<number>(() => Number(todayIso.slice(0, 4)) || 2026);
+  const [calMonth, setCalMonth] = useState<number>(() => Math.max(0, (Number(todayIso.slice(5, 7)) || 1) - 1));
+  const [selectedCalDay, setSelectedCalDay] = useState<number | null>(() => Number(todayIso.slice(8, 10)) || null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -145,6 +194,7 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
         phone: c.phone,
         name: c.name,
         notes: c.notes,
+        birthDate: c.birthDate,
         isRegistered: true,
         totalCuts: 0,
         totalSpentCents: 0,
@@ -241,6 +291,81 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
     return filtered.slice(start, start + pageSize);
   }, [filtered, page, pageSize]);
 
+  const todayBirthdayClients = useMemo(
+    () => unifiedClients.filter((c) => isBirthdayToday(c.birthDate, todayIso)),
+    [unifiedClients, todayIso]
+  );
+
+  const monthBirthdaysByDay = useMemo(() => {
+    const map = new Map<number, UnifiedClient[]>();
+    const targetMonth = String(calMonth + 1).padStart(2, "0");
+    for (const c of unifiedClients) {
+      if (!c.birthDate || c.birthDate.length < 10) continue;
+      if (c.birthDate.slice(5, 7) !== targetMonth) continue;
+      const dayNum = Number(c.birthDate.slice(8, 10));
+      if (!Number.isFinite(dayNum) || dayNum < 1 || dayNum > 31) continue;
+      const list = map.get(dayNum) ?? [];
+      list.push(c);
+      map.set(dayNum, list);
+    }
+    return map;
+  }, [unifiedClients, calMonth]);
+
+  const monthBirthdayClients = useMemo(() => {
+    const entries: Array<{ day: number; client: UnifiedClient }> = [];
+    for (const [day, list] of monthBirthdaysByDay.entries()) {
+      for (const client of list) {
+        entries.push({ day, client });
+      }
+    }
+    return entries.sort((a, b) => a.day - b.day || a.client.name.localeCompare(b.client.name, "pt-BR"));
+  }, [monthBirthdaysByDay]);
+
+  const calendarCells = useMemo(
+    () => getMonthCalendarCells(calYear, calMonth),
+    [calYear, calMonth]
+  );
+
+  const selectedDayBirthdays = useMemo(
+    () => (selectedCalDay ? monthBirthdaysByDay.get(selectedCalDay) ?? [] : []),
+    [selectedCalDay, monthBirthdaysByDay]
+  );
+
+  function goPrevMonth() {
+    if (calMonth === 0) {
+      setCalYear((y) => y - 1);
+      setCalMonth(11);
+    } else {
+      setCalMonth((m) => m - 1);
+    }
+    setSelectedCalDay(null);
+  }
+
+  function goNextMonth() {
+    if (calMonth === 11) {
+      setCalYear((y) => y + 1);
+      setCalMonth(0);
+    } else {
+      setCalMonth((m) => m + 1);
+    }
+    setSelectedCalDay(null);
+  }
+
+  function goTodayMonth() {
+    setCalYear(Number(todayIso.slice(0, 4)) || 2026);
+    setCalMonth(Math.max(0, (Number(todayIso.slice(5, 7)) || 1) - 1));
+    setSelectedCalDay(Number(todayIso.slice(8, 10)) || null);
+  }
+
+  function buildBirthdayWaUrl(c: UnifiedClient): string {
+    const msg = renderMessageTemplate(templates.birthdayClient, {
+      clientName: c.name,
+      clientPhone: formatPhoneDisplay(c.phone),
+      clientCuts: c.totalCuts,
+    });
+    return `https://wa.me/55${c.phone}?text=${encodeURIComponent(msg)}`;
+  }
+
   async function handleSaveModal(e: React.FormEvent) {
     e.preventDefault();
     if (!modal) return;
@@ -254,6 +379,7 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
           phone: modal.phone,
           name: modal.name,
           notes: modal.notes,
+          birthDate: modal.birthDate || "",
         }),
       });
       if (res.ok) {
@@ -285,6 +411,52 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
 
   return (
     <div className="space-y-4">
+      {/* Alerta de Aniversariantes de Hoje */}
+      {todayBirthdayClients.length > 0 && (
+        <section className="rounded-2xl border border-pink-500/40 bg-gradient-to-br from-pink-500/15 via-zinc-950 to-zinc-950 p-4 space-y-2.5 animate-fade-in-up">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2.5">
+              <Cake className="w-5 h-5 text-pink-400 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-sm font-bold text-white">
+                  Aniversariante(s) de Hoje ({todayBirthdayClients.length})
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Envie uma mensagem automática de parabéns no WhatsApp!
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            {todayBirthdayClients.map((c) => (
+              <div
+                key={c.phone}
+                className="rounded-xl border border-pink-500/25 bg-zinc-950/80 px-3 py-2 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white truncate">
+                    🎂 {c.name}
+                  </p>
+                  <p className="text-[11px] text-pink-300">
+                    {formatPhoneDisplay(c.phone)} • {c.totalCuts}{" "}
+                    {c.totalCuts === 1 ? "corte" : "cortes"}
+                  </p>
+                </div>
+                <a
+                  href={buildBirthdayWaUrl(c)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 shrink-0 hover:brightness-110 transition"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  Parabéns
+                </a>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Alerta de Clientes Inativos (verde compacto quando todos estão ativos) */}
       {inactiveClients.length === 0 ? (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-emerald-300 animate-fade-in-up">
@@ -359,16 +531,45 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
       )}
 
       {/* Ações + Busca */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() =>
-            setModal({ phone: "", name: "", notes: "", isEdit: false })
+            setModal({
+              phone: "",
+              name: "",
+              notes: "",
+              birthDate: "",
+              isEdit: false,
+            })
           }
           className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 py-2.5 px-4 text-xs font-bold text-zinc-950 hover:bg-orange-400 transition cursor-pointer"
         >
           <UserPlus className="w-4 h-4" />
           Novo Cliente
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            setViewMode(viewMode === "birthdays" ? "list" : "birthdays")
+          }
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
+            viewMode === "birthdays"
+              ? "border-pink-500/60 bg-pink-500/20 text-pink-200"
+              : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-pink-500/50 hover:text-pink-300"
+          }`}
+        >
+          {viewMode === "birthdays" ? (
+            <>
+              <List className="w-3.5 h-3.5" />
+              Ver Lista
+            </>
+          ) : (
+            <>
+              <Cake className="w-3.5 h-3.5 text-pink-400" />
+              Aniversários
+            </>
+          )}
         </button>
         <button
           type="button"
@@ -379,6 +580,209 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
           Atualizar
         </button>
       </div>
+
+      {viewMode === "birthdays" ? (
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-4 animate-fade-in-up">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Cake className="w-5 h-5 text-pink-400" />
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  Calendário de Aniversários
+                </h3>
+                <p className="text-[11px] text-zinc-400">
+                  {monthBirthdayClients.length} aniversariante(s) em{" "}
+                  {MONTH_NAMES_PT[calMonth]}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={goPrevMonth}
+                className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer"
+                title="Mês anterior"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-xs font-bold text-white min-w-[120px] text-center">
+                {MONTH_NAMES_PT[calMonth]} {calYear}
+              </span>
+              <button
+                type="button"
+                onClick={goNextMonth}
+                className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white cursor-pointer"
+                title="Próximo mês"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={goTodayMonth}
+                className="px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer"
+              >
+                Hoje
+              </button>
+            </div>
+          </div>
+
+          {/* Cabeçalho dias da semana */}
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {WEEKDAY_SHORT_PT.map((w) => (
+              <div
+                key={w}
+                className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 py-1"
+              >
+                {w}
+              </div>
+            ))}
+          </div>
+
+          {/* Grade mensal */}
+          <div className="grid grid-cols-7 gap-1">
+            {calendarCells.map((day, idx) => {
+              if (day === null) {
+                return <div key={`empty-${idx}`} className="h-12 sm:h-14" />;
+              }
+              const list = monthBirthdaysByDay.get(day) ?? [];
+              const hasBday = list.length > 0;
+              const isTodayCell =
+                calYear === Number(todayIso.slice(0, 4)) &&
+                calMonth === Number(todayIso.slice(5, 7)) - 1 &&
+                day === Number(todayIso.slice(8, 10));
+              const isSelected = selectedCalDay === day;
+
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => setSelectedCalDay(day)}
+                  className={`h-12 sm:h-14 rounded-xl border p-1 flex flex-col items-center justify-between transition cursor-pointer ${
+                    isSelected
+                      ? "border-pink-500 bg-pink-500/20 text-white"
+                      : hasBday
+                        ? "border-pink-500/40 bg-pink-500/10 text-pink-200 hover:bg-pink-500/20"
+                        : isTodayCell
+                          ? "border-orange-500/60 bg-orange-500/10 text-orange-300"
+                          : "border-zinc-800/80 bg-zinc-900/50 text-zinc-400 hover:border-zinc-700"
+                  }`}
+                >
+                  <span className="text-[11px] font-bold leading-none">
+                    {day}
+                  </span>
+                  {hasBday ? (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-pink-500/25 px-1.5 py-0.5 text-[9px] font-bold text-pink-200">
+                      🎂 {list.length}
+                    </span>
+                  ) : isTodayCell ? (
+                    <span className="text-[9px] font-bold text-orange-400">
+                      Hoje
+                    </span>
+                  ) : (
+                    <span className="h-3" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Selecionado no dia */}
+          {selectedCalDay !== null && selectedDayBirthdays.length > 0 && (
+            <div className="rounded-xl border border-pink-500/35 bg-pink-500/10 p-3 space-y-2">
+              <p className="text-xs font-bold text-pink-200">
+                🎂 Dia {String(selectedCalDay).padStart(2, "0")}/
+                {String(calMonth + 1).padStart(2, "0")} (
+                {selectedDayBirthdays.length})
+              </p>
+              <div className="space-y-1.5">
+                {selectedDayBirthdays.map((c) => (
+                  <div
+                    key={c.phone}
+                    className="rounded-lg border border-pink-500/25 bg-zinc-950/80 px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">
+                        {c.name}
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        {formatPhoneDisplay(c.phone)}
+                      </p>
+                    </div>
+                    <a
+                      href={buildBirthdayWaUrl(c)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 shrink-0 hover:brightness-110 transition"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Parabéns
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Lista completa do mês */}
+          <div className="space-y-2 pt-2 border-t border-zinc-800/80">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+              Todos de {MONTH_NAMES_PT[calMonth]} ({monthBirthdayClients.length})
+            </p>
+            {monthBirthdayClients.length === 0 ? (
+              <p className="text-xs text-zinc-500">
+                Nenhum cliente com aniversário cadastrado em{" "}
+                {MONTH_NAMES_PT[calMonth]}. Edite um cliente para informar a
+                data de aniversário.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {monthBirthdayClients.map(({ day, client: c }) => {
+                  const isToday = isBirthdayToday(c.birthDate, todayIso);
+                  return (
+                    <div
+                      key={`${day}-${c.phone}`}
+                      className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                        isToday
+                          ? "border-pink-500/45 bg-pink-500/15"
+                          : "border-zinc-800 bg-zinc-900/60"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          <span className="text-pink-400 mr-1.5">
+                            {String(day).padStart(2, "0")}/
+                            {String(calMonth + 1).padStart(2, "0")}
+                          </span>
+                          {c.name}
+                          {isToday && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-pink-500 text-zinc-950 text-[9px] font-extrabold">
+                              HOJE
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[11px] text-zinc-400">
+                          {formatPhoneDisplay(c.phone)} • {c.totalCuts}{" "}
+                          {c.totalCuts === 1 ? "corte" : "cortes"}
+                        </p>
+                      </div>
+                      <a
+                        href={buildBirthdayWaUrl(c)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 shrink-0 hover:brightness-110 transition"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Parabéns
+                      </a>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      ) : (
+        <>
 
       <div className="relative">
         <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -452,6 +856,15 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
                       <span className="text-sm font-bold text-white truncate">
                         {c.name}
                       </span>
+                      {isBirthdayToday(c.birthDate, todayIso) ? (
+                        <span className="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 border border-pink-500/40 text-[10px] font-bold">
+                          🎂 Aniversário hoje!
+                        </span>
+                      ) : formatBirthDayMonth(c.birthDate) ? (
+                        <span className="px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-300 text-[10px] font-semibold">
+                          🎂 {formatBirthDayMonth(c.birthDate)}
+                        </span>
+                      ) : null}
                       {isInactive && (
                         <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-bold">
                           Sumido ({c.daysSinceLastVisit}d)
@@ -480,6 +893,17 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
                   </button>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {isBirthdayToday(c.birthDate, todayIso) && (
+                      <a
+                        href={buildBirthdayWaUrl(c)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-2 rounded-lg text-pink-400 hover:bg-pink-500/15"
+                        title="Enviar Parabéns no WhatsApp"
+                      >
+                        <Cake className="w-4 h-4" />
+                      </a>
+                    )}
                     <a
                       href={`https://wa.me/55${c.phone}?text=${encodeURIComponent(
                         `Olá ${c.name}! Aqui é da Lorak Barbearia 💈`
@@ -498,6 +922,7 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
                           phone: formatPhoneInput(c.phone),
                           name: c.name,
                           notes: c.notes,
+                          birthDate: c.birthDate || "",
                           isEdit: c.isRegistered,
                         })
                       }
@@ -583,6 +1008,8 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
           />
         </div>
       )}
+        </>
+      )}
 
       {/* Modal Novo / Editar Cliente */}
       {modal && (
@@ -628,6 +1055,31 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
               onChange={(e) => setModal({ ...modal, notes: e.target.value })}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
             />
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-semibold text-zinc-400 flex items-center gap-1">
+                  <Cake className="w-3.5 h-3.5 text-pink-400" />
+                  Data de aniversário (opcional)
+                </label>
+                {modal.birthDate && (
+                  <button
+                    type="button"
+                    onClick={() => setModal({ ...modal, birthDate: "" })}
+                    className="text-[10px] text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+              <input
+                type="date"
+                value={modal.birthDate}
+                onChange={(e) =>
+                  setModal({ ...modal, birthDate: e.target.value })
+                }
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
+              />
+            </div>
             <button
               type="submit"
               disabled={savingModal}

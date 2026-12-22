@@ -30,6 +30,7 @@ export async function POST(request: NextRequest) {
       phone: String(body.phone ?? ""),
       name: String(body.name ?? ""),
       notes: body.notes ? String(body.notes) : "",
+      birthDate: typeof body.birthDate === "string" ? body.birthDate : undefined,
     });
     return NextResponse.json({ customer }, { status: 201 });
   } catch (error) {

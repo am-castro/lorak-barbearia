@@ -81,6 +81,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     null
   );
   const [payTipInput, setPayTipInput] = useState("");
+  const [payDiscountInput, setPayDiscountInput] = useState("");
   const [savingPayment, setSavingPayment] = useState(false);
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [barbers, setBarbers] = useState<BarberProfile[]>([]);
@@ -620,10 +621,15 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   }
 
   function handleTogglePaid(appt: AppointmentRecord) {
-    // Abre modal para marcar pago, trocar forma de pagamento, informar gorjeta ou desmarcar pago
+    // Abre modal para marcar pago, trocar forma de pagamento, informar gorjeta/desconto ou desmarcar pago
     setPayTipInput(
       appt.tipCents && appt.tipCents > 0
         ? (appt.tipCents / 100).toFixed(2).replace(".", ",")
+        : ""
+    );
+    setPayDiscountInput(
+      appt.discountCents && appt.discountCents > 0
+        ? (appt.discountCents / 100).toFixed(2).replace(".", ",")
         : ""
     );
     setPayModalTarget(appt);
@@ -666,6 +672,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
           paymentMethodName: method?.name ?? "",
           feePercent: method?.feePercent ?? 0,
           tipCents: parseTipInputCents(payTipInput),
+          discountCents: parseTipInputCents(payDiscountInput),
         }),
       });
       if (res.ok) {
@@ -1326,6 +1333,11 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                       {appt.paid && (appt.tipCents ?? 0) > 0 && (
                         <span className="text-[10px] font-bold text-emerald-400 block">
                           + {formatPriceBRL(appt.tipCents ?? 0)} gorjeta
+                        </span>
+                      )}
+                      {appt.paid && (appt.discountCents ?? 0) > 0 && (
+                        <span className="text-[10px] font-bold text-amber-400 block">
+                          - {formatPriceBRL(appt.discountCents ?? 0)} desc.
                         </span>
                       )}
                     </div>
@@ -2078,58 +2090,130 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
               </button>
             </div>
 
-            {/* Gorjeta (opcional) */}
+            {/* Gorjeta e Desconto (opcionais) */}
             {(() => {
               const tipCents = parseTipInputCents(payTipInput);
-              const totalWithTip = (payModalTarget.priceCents || 0) + tipCents;
+              const discountCents = Math.min(
+                payModalTarget.priceCents || 0,
+                parseTipInputCents(payDiscountInput)
+              );
+              const totalFinal =
+                Math.max(0, (payModalTarget.priceCents || 0) - discountCents) +
+                tipCents;
               return (
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-semibold text-zinc-200">
-                      Gorjeta (opcional — soma no lucro)
-                    </label>
-                    {tipCents > 0 && (
-                      <span className="text-[11px] font-bold text-emerald-400">
-                        Total: {formatPriceBRL(totalWithTip)}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="relative flex-1">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-500">
-                        R$
-                      </span>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={payTipInput}
-                        onChange={(e) => setPayTipInput(e.target.value)}
-                        placeholder="0,00"
-                        className="w-full rounded-lg border border-zinc-800 bg-zinc-950 pl-8 pr-3 py-1.5 text-xs font-bold text-white placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none"
-                      />
+                <div className="space-y-2.5">
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-zinc-200">
+                        Desconto (opcional)
+                      </label>
+                      {discountCents > 0 && (
+                        <span className="text-[11px] font-bold text-amber-400">
+                          -{formatPriceBRL(discountCents)}
+                        </span>
+                      )}
                     </div>
-                    {[5, 10, 20].map((v) => (
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-500">
+                          R$
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={payDiscountInput}
+                          onChange={(e) => setPayDiscountInput(e.target.value)}
+                          placeholder="0,00"
+                          className="w-full rounded-lg border border-zinc-800 bg-zinc-950 pl-8 pr-3 py-1.5 text-xs font-bold text-white placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+                        />
+                      </div>
+                      {[5, 10].map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() =>
+                            setPayDiscountInput(v.toFixed(2).replace(".", ","))
+                          }
+                          className="px-2 py-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 text-[11px] font-bold text-amber-300 hover:bg-amber-500 hover:text-zinc-950 transition cursor-pointer shrink-0"
+                        >
+                          -R${v}
+                        </button>
+                      ))}
                       <button
-                        key={v}
                         type="button"
-                        onClick={() =>
-                          setPayTipInput(v.toFixed(2).replace(".", ","))
-                        }
-                        className="px-2 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950 transition cursor-pointer shrink-0"
+                        onClick={() => {
+                          const tenPct = Math.round(
+                            (payModalTarget.priceCents || 0) * 0.1
+                          );
+                          setPayDiscountInput(
+                            (tenPct / 100).toFixed(2).replace(".", ",")
+                          );
+                        }}
+                        className="px-2 py-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 text-[11px] font-bold text-amber-300 hover:bg-amber-500 hover:text-zinc-950 transition cursor-pointer shrink-0"
                       >
-                        +R${v}
+                        -10%
                       </button>
-                    ))}
-                    {payTipInput && (
-                      <button
-                        type="button"
-                        onClick={() => setPayTipInput("")}
-                        className="p-1.5 rounded-lg text-zinc-500 hover:text-white cursor-pointer"
-                        title="Limpar gorjeta"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                      {payDiscountInput && (
+                        <button
+                          type="button"
+                          onClick={() => setPayDiscountInput("")}
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-white cursor-pointer"
+                          title="Limpar desconto"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-zinc-200">
+                        Gorjeta (opcional — soma no lucro)
+                      </label>
+                      {(tipCents > 0 || discountCents > 0) && (
+                        <span className="text-[11px] font-bold text-emerald-400">
+                          Total: {formatPriceBRL(totalFinal)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-zinc-500">
+                          R$
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={payTipInput}
+                          onChange={(e) => setPayTipInput(e.target.value)}
+                          placeholder="0,00"
+                          className="w-full rounded-lg border border-zinc-800 bg-zinc-950 pl-8 pr-3 py-1.5 text-xs font-bold text-white placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none"
+                        />
+                      </div>
+                      {[5, 10, 20].map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={() =>
+                            setPayTipInput(v.toFixed(2).replace(".", ","))
+                          }
+                          className="px-2 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950 transition cursor-pointer shrink-0"
+                        >
+                          +R${v}
+                        </button>
+                      ))}
+                      {payTipInput && (
+                        <button
+                          type="button"
+                          onClick={() => setPayTipInput("")}
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-white cursor-pointer"
+                          title="Limpar gorjeta"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -2158,8 +2242,12 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {paymentMethods.map((pm) => {
+                    const disc = Math.min(
+                      payModalTarget.priceCents || 0,
+                      parseTipInputCents(payDiscountInput)
+                    );
                     const grossWithTip =
-                      (payModalTarget.priceCents || 0) +
+                      Math.max(0, (payModalTarget.priceCents || 0) - disc) +
                       parseTipInputCents(payTipInput);
                     const feeCents = Math.round(
                       grossWithTip * (pm.feePercent / 100)

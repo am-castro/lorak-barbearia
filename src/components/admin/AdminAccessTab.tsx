@@ -898,6 +898,28 @@ export function AdminAccessTab({
                   }`}
                 />
               </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-zinc-300">
+                  🎂 Aniversariante do Dia (Parabéns automático)
+                </label>
+                <textarea
+                  rows={2}
+                  value={templates.birthdayClient}
+                  onFocus={() => setActiveTemplateField("birthdayClient")}
+                  onChange={(e) =>
+                    setTemplates({
+                      ...templates,
+                      birthdayClient: e.target.value,
+                    })
+                  }
+                  className={`w-full rounded-xl border bg-zinc-900 p-2.5 text-xs text-white focus:outline-none ${
+                    activeTemplateField === "birthdayClient"
+                      ? "border-orange-500"
+                      : "border-zinc-800"
+                  }`}
+                />
+              </div>
             </div>
 
             {/* Pré-visualização ao vivo da macro selecionada */}
