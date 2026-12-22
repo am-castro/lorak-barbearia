@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Calendar,
@@ -87,14 +87,17 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [barbers, setBarbers] = useState<BarberProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
-  const [filter, setFilter] = useState<"upcoming" | "today" | "all" | "date">("upcoming");
+  const [filter, setFilter] = useState<"upcoming" | "today" | "all" | "date">("all");
   const [pickedDate, setPickedDate] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<string>("all");
-  const [paidFilter, setPaidFilter] = useState<"all" | "paid" | "unpaid">("all");
+  const [paidFilter, setPaidFilter] = useState<"all" | "paid" | "unpaid">("unpaid");
   const [originFilter, setOriginFilter] = useState<"all" | "scheduled" | "walkin">("all");
   const [barberFilter, setBarberFilter] = useState<string>("all");
-  const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
+  const [expandedPastId, setExpandedPastId] = useState<string | null>(null);
+  const [nowMinutes, setNowMinutes] = useState<number | null>(null);
+  const filtersHydratedRef = useRef(false);
+  const [viewMode, setViewMode] = useState<"list" | "calendar">("calendar");
   const [calendarDate, setCalendarDate] = useState<string>("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -890,14 +893,152 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     if (!calendarDate) {
       setCalendarDate(getFortalezaNow().dateStr);
     }
+    const updateNow = () => setNowMinutes(getFortalezaNow().minutesNow);
+    updateNow();
+    const timer = setInterval(updateNow, 60_000);
+    return () => clearInterval(timer);
   }, [calendarDate]);
 
-  const hasExtraFilters =
-    searchQuery.trim() !== "" ||
-    paymentMethodFilter !== "all" ||
-    paidFilter !== "all" ||
-    originFilter !== "all" ||
-    barberFilter !== "all";
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+
+    const applySaved = (
+      savedViewMode?: unknown,
+      savedFilters?: Record<string, unknown> | null
+    ) => {
+      if (savedViewMode === "calendar" || savedViewMode === "list") {
+        setViewMode(savedViewMode);
+      }
+      if (savedFilters && typeof savedFilters === "object") {
+        if (
+          savedFilters.filter === "upcoming" ||
+          savedFilters.filter === "today" ||
+          savedFilters.filter === "all" ||
+          savedFilters.filter === "date"
+        ) {
+          setFilter(savedFilters.filter);
+        }
+        if (typeof savedFilters.pickedDate === "string") {
+          setPickedDate(savedFilters.pickedDate);
+        }
+        if (
+          savedFilters.paidFilter === "all" ||
+          savedFilters.paidFilter === "paid" ||
+          savedFilters.paidFilter === "unpaid"
+        ) {
+          setPaidFilter(savedFilters.paidFilter);
+        }
+        if (
+          savedFilters.originFilter === "all" ||
+          savedFilters.originFilter === "scheduled" ||
+          savedFilters.originFilter === "walkin"
+        ) {
+          setOriginFilter(savedFilters.originFilter);
+        }
+        if (typeof savedFilters.paymentMethodFilter === "string") {
+          setPaymentMethodFilter(savedFilters.paymentMethodFilter);
+        }
+        if (typeof savedFilters.barberFilter === "string") {
+          setBarberFilter(savedFilters.barberFilter);
+        }
+      }
+    };
+
+    try {
+      const raw = localStorage.getItem("lorak_agenda_filters");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        applySaved(parsed.viewMode, parsed);
+      }
+    } catch {
+      // ignore
+    }
+
+    getAuthHeaders()
+      .then((headers) =>
+        fetch("/api/admin/preferences", { headers, cache: "no-store" })
+      )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const prefs = data?.preferences;
+        if (prefs && typeof prefs === "object") {
+          applySaved(prefs.agendaViewMode, prefs.agendaFilters);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) filtersHydratedRef.current = true;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [getAuthHeaders]);
+
+  useEffect(() => {
+    if (!filtersHydratedRef.current || typeof window === "undefined") return;
+    const agendaFilters = {
+      filter,
+      pickedDate,
+      paidFilter,
+      originFilter,
+      paymentMethodFilter,
+      barberFilter,
+    };
+    try {
+      localStorage.setItem(
+        "lorak_agenda_filters",
+        JSON.stringify({ ...agendaFilters, viewMode })
+      );
+    } catch {
+      // ignore
+    }
+    const timer = setTimeout(() => {
+      getAuthHeaders()
+        .then((headers) =>
+          fetch("/api/admin/preferences", {
+            method: "PUT",
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              agendaViewMode: viewMode,
+              agendaFilters,
+            }),
+          })
+        )
+        .catch(() => {});
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [
+    getAuthHeaders,
+    viewMode,
+    filter,
+    pickedDate,
+    paidFilter,
+    originFilter,
+    paymentMethodFilter,
+    barberFilter,
+  ]);
+
+  function handleResetDefaultFilters() {
+    setFilter("all");
+    setPickedDate("");
+    setSearchQuery("");
+    setPaymentMethodFilter("all");
+    setPaidFilter("unpaid");
+    setOriginFilter("all");
+    setBarberFilter("all");
+  }
+
+  const isDefaultFilters =
+    filter === "all" &&
+    pickedDate === "" &&
+    searchQuery.trim() === "" &&
+    paymentMethodFilter === "all" &&
+    paidFilter === "unpaid" &&
+    originFilter === "all" &&
+    barberFilter === "all";
 
   const filtered = useMemo(() => {
     let base = appointments;
@@ -914,7 +1055,9 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     if (paidFilter === "paid") {
       base = base.filter((a) => Boolean(a.paid));
     } else if (paidFilter === "unpaid") {
-      base = base.filter((a) => !a.paid);
+      base = base.filter(
+        (a) => !a.paid && a.status !== "cancelled" && a.status !== "rejected"
+      );
     }
 
     if (originFilter === "scheduled") {
@@ -1157,7 +1300,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
               onClick={() => setPaidFilter(val)}
               className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
                 paidFilter === val
-                  ? "bg-emerald-500 text-zinc-950 border-emerald-500"
+                  ? "bg-orange-500 text-zinc-950 border-orange-500"
                   : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white"
               }`}
             >
@@ -1203,19 +1346,13 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
             </select>
           )}
 
-          {hasExtraFilters && (
+          {!isDefaultFilters && (
             <button
               type="button"
-              onClick={() => {
-                setSearchQuery("");
-                setPaymentMethodFilter("all");
-                setPaidFilter("all");
-                setOriginFilter("all");
-                setBarberFilter("all");
-              }}
+              onClick={handleResetDefaultFilters}
               className="ml-auto text-[11px] font-bold text-orange-400 hover:text-orange-300 cursor-pointer"
             >
-              Limpar ({filtered.length})
+              Restaurar padrão ({filtered.length})
             </button>
           )}
         </div>
@@ -1259,6 +1396,15 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
           {paginated.map((appt) => {
             const isConfirmed = appt.status === "confirmed";
+            const isPastAppointment =
+              appt.date < todayStr ||
+              (appt.date === todayStr &&
+                nowMinutes !== null &&
+                timeToMinutes(appt.endTime || appt.startTime) <= nowMinutes);
+            const isPastAndPaid =
+              isConfirmed && Boolean(appt.paid) && isPastAppointment;
+            const showFullActions =
+              !isPastAndPaid || expandedPastId === appt.id;
             const waDigits = appt.phone.replace(/\D/g, "");
             const waUrl = `https://wa.me/55${waDigits}?text=${encodeURIComponent(
               renderMessageTemplate(templates.appointmentConfirm, {
@@ -1275,7 +1421,17 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
             return (
               <div
                 key={appt.id}
+                onClick={
+                  isPastAndPaid
+                    ? () =>
+                        setExpandedPastId((curr) =>
+                          curr === appt.id ? null : appt.id
+                        )
+                    : undefined
+                }
                 className={`rounded-2xl border bg-zinc-950 p-4 space-y-3 transition ${
+                  isPastAndPaid ? "cursor-pointer" : ""
+                } ${
                   isConfirmed
                     ? "border-zinc-800/80 hover:border-zinc-700"
                     : "border-zinc-800/60 opacity-65"
@@ -1400,82 +1556,94 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
                   );
                 })()}
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {isConfirmed && (
+                {isPastAndPaid && !showFullActions ? (
+                  <div className="flex items-center justify-between pt-0.5 text-[11px] text-zinc-500">
+                    <span>Atendimento concluído e pago</span>
+                    <span className="text-zinc-400 font-medium">
+                      Toque para ver ações
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    className="flex flex-wrap items-center gap-2 pt-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {isConfirmed && (
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePaid(appt)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                          appt.paid
+                            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                            : "border-emerald-500/50 bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
+                        }`}
+                      >
+                        <DollarSign className="w-3.5 h-3.5" />
+                        {appt.paid ? "Editar Pgto ✓" : "Marcar Pago"}
+                      </button>
+                    )}
+                    {appt.phone && (
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950 transition"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Confirmar no WhatsApp
+                      </a>
+                    )}
+                    {!customersMap.has(appt.phone) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          quickRegisterCustomer(appt.phone, appt.customerName)
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-orange-500/40 bg-orange-500/10 px-2.5 py-1.5 text-xs font-semibold text-orange-300 hover:bg-orange-500 hover:text-zinc-950 transition cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        Salvar cliente
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => handleTogglePaid(appt)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                        appt.paid
-                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                          : "border-emerald-500/50 bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
-                      }`}
+                      onClick={() => {
+                        setRescheduleTarget(appt);
+                        setRescheduleDate(appt.date);
+                        setRescheduleTime(appt.startTime);
+                        setRescheduleDuration(appt.durationMinutes || 30);
+                        const initialIds =
+                          Array.isArray(appt.serviceIds) && appt.serviceIds.length > 0
+                            ? appt.serviceIds
+                            : appt.serviceId
+                              ? appt.serviceId.split("+").filter(Boolean)
+                              : [];
+                        const validIds = initialIds.filter((sid) =>
+                          services.some((s) => s.id === sid)
+                        );
+                        setRescheduleServiceIds(validIds);
+                      }}
+                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-orange-500/50 cursor-pointer"
                     >
-                      <DollarSign className="w-3.5 h-3.5" />
-                      {appt.paid ? "Editar Pgto ✓" : "Marcar Pago"}
+                      Remarcar / Tempo
                     </button>
-                  )}
-                  {appt.phone && (
-                    <a
-                      href={waUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950 transition"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      Confirmar no WhatsApp
-                    </a>
-                  )}
-                  {!customersMap.has(appt.phone) && (
                     <button
                       type="button"
-                      onClick={() =>
-                        quickRegisterCustomer(appt.phone, appt.customerName)
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-orange-500/40 bg-orange-500/10 px-2.5 py-1.5 text-xs font-semibold text-orange-300 hover:bg-orange-500 hover:text-zinc-950 transition cursor-pointer"
+                      onClick={() => handleToggleStatus(appt)}
+                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:border-amber-500/50 cursor-pointer"
                     >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      Salvar cliente
+                      {isConfirmed ? "Cancelar" : "Reativar"}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRescheduleTarget(appt);
-                      setRescheduleDate(appt.date);
-                      setRescheduleTime(appt.startTime);
-                      setRescheduleDuration(appt.durationMinutes || 30);
-                      const initialIds =
-                        Array.isArray(appt.serviceIds) && appt.serviceIds.length > 0
-                          ? appt.serviceIds
-                          : appt.serviceId
-                            ? appt.serviceId.split("+").filter(Boolean)
-                            : [];
-                      const validIds = initialIds.filter((sid) =>
-                        services.some((s) => s.id === sid)
-                      );
-                      setRescheduleServiceIds(validIds);
-                    }}
-                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-orange-500/50 cursor-pointer"
-                  >
-                    Remarcar / Tempo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleStatus(appt)}
-                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:border-amber-500/50 cursor-pointer"
-                  >
-                    {isConfirmed ? "Cancelar" : "Reativar"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(appt)}
-                    className="ml-auto p-1.5 rounded-lg text-zinc-500 hover:text-red-400 cursor-pointer"
-                    aria-label="Excluir"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(appt)}
+                      className="ml-auto p-1.5 rounded-lg text-zinc-500 hover:text-red-400 cursor-pointer"
+                      aria-label="Excluir"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}

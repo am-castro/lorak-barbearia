@@ -66,6 +66,14 @@ export default function AdminPage() {
   const [unseenChangelog, setUnseenChangelog] = useState<ChangelogEntry[]>([]);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
 
+  const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    const auth = await getClientAuth();
+    const user = auth.currentUser;
+    if (!user) throw new Error("Usuário não autenticado.");
+    const token = await user.getIdToken();
+    return { Authorization: `Bearer ${token}` };
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const validTabs: AdminTabKey[] = [
@@ -91,6 +99,57 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
+    if (!authorized) return;
+    let cancelled = false;
+    const validTabs: AdminTabKey[] = [
+      "dashboard",
+      "agenda",
+      "customers",
+      "inventory",
+      "finance",
+      "access",
+    ];
+    const urlTab =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("tab")
+        : null;
+    getAuthHeaders()
+      .then((headers) =>
+        fetch("/api/admin/preferences", { headers, cache: "no-store" })
+      )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const prefs = data?.preferences;
+        if (!urlTab && prefs?.activeTab && validTabs.includes(prefs.activeTab)) {
+          setActiveTab(prefs.activeTab as AdminTabKey);
+        }
+        if (
+          typeof prefs?.lastSeenVersion === "string" &&
+          prefs.lastSeenVersion &&
+          firebaseUser?.email
+        ) {
+          try {
+            localStorage.setItem(
+              `lorak_seen_version_${firebaseUser.email.toLowerCase()}`,
+              prefs.lastSeenVersion
+            );
+          } catch {
+            // ignore
+          }
+          const unseen = getUnseenChangelog(prefs.lastSeenVersion);
+          if (unseen.length === 0) {
+            setShowWhatsNew(false);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authorized, firebaseUser?.email, getAuthHeaders]);
+
+  useEffect(() => {
     if (!tabHydratedRef.current || typeof window === "undefined") return;
     try {
       localStorage.setItem("lorak_admin_tab", activeTab);
@@ -102,7 +161,18 @@ export default function AdminPage() {
     } catch {
       // ignore
     }
-  }, [activeTab]);
+    if (authorized) {
+      getAuthHeaders()
+        .then((headers) =>
+          fetch("/api/admin/preferences", {
+            method: "PUT",
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify({ activeTab }),
+          })
+        )
+        .catch(() => {});
+    }
+  }, [activeTab, authorized, getAuthHeaders]);
 
   useEffect(() => {
     if (!authorized || !firebaseUser?.email) return;
@@ -135,16 +205,17 @@ export default function AdminPage() {
       } catch {
         // ignore
       }
+      getAuthHeaders()
+        .then((headers) =>
+          fetch("/api/admin/preferences", {
+            method: "PUT",
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify({ lastSeenVersion: APP_VERSION }),
+          })
+        )
+        .catch(() => {});
     }
   }
-
-  const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
-    const auth = await getClientAuth();
-    const user = auth.currentUser;
-    if (!user) throw new Error("Usuário não autenticado.");
-    const token = await user.getIdToken();
-    return { Authorization: `Bearer ${token}` };
-  }, []);
 
   useEffect(() => {
     if (!authorized) return;

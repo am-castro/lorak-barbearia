@@ -12,9 +12,28 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.15.2";
+export const APP_VERSION = "1.16.0";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.16.0",
+    date: "22/12/2026",
+    title: "Agenda em Calendário por Padrão e Preferências Salvas na Nuvem",
+    items: [
+      {
+        type: "improvement",
+        text: "Atendimentos já pagos e com horário encerrado agora ocultam os botões de ação (WhatsApp, Remarcar e Cancelar) automaticamente; basta tocar no card para exibir as opções (atendimentos futuros já pagos continuam com os botões visíveis).",
+      },
+      {
+        type: "feature",
+        text: "A Agenda agora abre por padrão no formato de Calendário e no filtro de pendentes ('A pagar'), com botão 'Restaurar padrão'.",
+      },
+      {
+        type: "feature",
+        text: "Todas as preferências do usuário (aba ativa, modo Calendário/Lista, filtros da Agenda e versão lida do changelog) agora são salvas no banco de dados por conta e sincronizam entre celular e computador.",
+      },
+    ],
+  },
   {
     version: "1.15.2",
     date: "22/12/2026",
