@@ -60,10 +60,49 @@ export default function AdminPage() {
   const authRef = useRef<Auth | null>(null);
 
   const [activeTab, setActiveTab] = useState<AdminTabKey>("dashboard");
+  const tabHydratedRef = useRef(false);
   const [configSubTab, setConfigSubTab] = useState<ConfigSubTab>("access");
   const [showIosTip, setShowIosTip] = useState(false);
   const [unseenChangelog, setUnseenChangelog] = useState<ChangelogEntry[]>([]);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const validTabs: AdminTabKey[] = [
+      "dashboard",
+      "agenda",
+      "customers",
+      "inventory",
+      "finance",
+      "access",
+    ];
+    const urlTab = new URLSearchParams(window.location.search).get("tab");
+    let savedTab: string | null = null;
+    try {
+      savedTab = localStorage.getItem("lorak_admin_tab");
+    } catch {
+      // ignore
+    }
+    const candidate = urlTab || savedTab;
+    if (candidate && validTabs.includes(candidate as AdminTabKey)) {
+      setActiveTab(candidate as AdminTabKey);
+    }
+    tabHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!tabHydratedRef.current || typeof window === "undefined") return;
+    try {
+      localStorage.setItem("lorak_admin_tab", activeTab);
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("tab") !== activeTab) {
+        url.searchParams.set("tab", activeTab);
+        window.history.replaceState({}, "", url.pathname + url.search);
+      }
+    } catch {
+      // ignore
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     if (!authorized || !firebaseUser?.email) return;

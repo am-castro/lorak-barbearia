@@ -12,9 +12,20 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.15.1";
+export const APP_VERSION = "1.15.2";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.15.2",
+    date: "22/12/2026",
+    title: "Manter Aba Atual ao Recarregar a Tela",
+    items: [
+      {
+        type: "improvement",
+        text: "A aba selecionada no painel agora é preservada ao recarregar a página (arrastar para baixo no celular ou F5 no computador), sem voltar automaticamente para o Painel.",
+      },
+    ],
+  },
   {
     version: "1.15.1",
     date: "22/12/2026",
