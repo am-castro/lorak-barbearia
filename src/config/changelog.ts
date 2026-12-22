@@ -12,9 +12,20 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.12.0";
+export const APP_VERSION = "1.12.1";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.12.1",
+    date: "22/12/2026",
+    title: "Agendamentos Sobrepostos Lado a Lado no Calendário",
+    items: [
+      {
+        type: "improvement",
+        text: "Na visão de Calendário da Agenda, atendimentos com horários sobrepostos agora são distribuídos automaticamente lado a lado em colunas (estilo Google Agenda), evitando que um cartão cubra o outro.",
+      },
+    ],
+  },
   {
     version: "1.12.0",
     date: "22/12/2026",
