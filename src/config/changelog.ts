@@ -12,9 +12,20 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.15.0";
+export const APP_VERSION = "1.15.1";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.15.1",
+    date: "22/12/2026",
+    title: "Contato WhatsApp do Desenvolvedor no Rodapé",
+    items: [
+      {
+        type: "improvement",
+        text: "Adicionado botão de contato direto via WhatsApp no rodapé da landing page com mensagem indicando origem do site da Lorak Barbearia.",
+      },
+    ],
+  },
   {
     version: "1.15.0",
     date: "22/12/2026",
