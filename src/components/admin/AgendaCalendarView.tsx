@@ -67,99 +67,6 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
-interface PositionedAppointment {
-  appt: AppointmentRecord;
-  startMin: number;
-  endMin: number;
-  col: number;
-  totalCols: number;
-  colSpan: number;
-}
-
-/**
- * Distribui agendamentos sobrepostos lado a lado em colunas (estilo Google Agenda).
- */
-function computeOverlapLayout(
-  items: AppointmentRecord[]
-): PositionedAppointment[] {
-  if (items.length === 0) return [];
-
-  const normalized = items
-    .map((appt) => {
-      const startMin = timeToMinutes(appt.startTime);
-      const dur = Math.max(20, appt.durationMinutes || 30);
-      return { appt, startMin, endMin: startMin + dur };
-    })
-    .sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
-
-  // Agrupa em clusters conectados de sobreposição
-  const clusters: (typeof normalized)[] = [];
-  let currentCluster: typeof normalized = [];
-  let clusterMaxEnd = -1;
-
-  for (const item of normalized) {
-    if (currentCluster.length === 0 || item.startMin < clusterMaxEnd) {
-      currentCluster.push(item);
-      clusterMaxEnd = Math.max(clusterMaxEnd, item.endMin);
-    } else {
-      clusters.push(currentCluster);
-      currentCluster = [item];
-      clusterMaxEnd = item.endMin;
-    }
-  }
-  if (currentCluster.length > 0) clusters.push(currentCluster);
-
-  const result: PositionedAppointment[] = [];
-
-  for (const cluster of clusters) {
-    const colEnds: number[] = [];
-    const placed: {
-      appt: AppointmentRecord;
-      startMin: number;
-      endMin: number;
-      col: number;
-    }[] = [];
-
-    for (const item of cluster) {
-      let col = colEnds.findIndex((end) => end <= item.startMin);
-      if (col === -1) {
-        col = colEnds.length;
-        colEnds.push(item.endMin);
-      } else {
-        colEnds[col] = item.endMin;
-      }
-      placed.push({ ...item, col });
-    }
-
-    const totalCols = Math.max(1, colEnds.length);
-
-    // Expande horizontalmente quando colunas à direita estão livres no mesmo intervalo
-    for (const p of placed) {
-      let colSpan = 1;
-      for (let nextCol = p.col + 1; nextCol < totalCols; nextCol++) {
-        const collides = placed.some(
-          (other) =>
-            other.col === nextCol &&
-            other.startMin < p.endMin &&
-            other.endMin > p.startMin
-        );
-        if (collides) break;
-        colSpan++;
-      }
-      result.push({
-        appt: p.appt,
-        startMin: p.startMin,
-        endMin: p.endMin,
-        col: p.col,
-        totalCols,
-        colSpan,
-      });
-    }
-  }
-
-  return result;
-}
-
 export function AgendaCalendarView({
   appointments,
   barbers,
@@ -206,13 +113,76 @@ export function AgendaCalendarView({
           a.status !== "rejected" &&
           (selectedBarberId === "all" || a.barberId === selectedBarberId)
       )
-      .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+      .sort((a, b) => {
+        const diff = timeToMinutes(a.startTime) - timeToMinutes(b.startTime);
+        if (diff !== 0) return diff;
+        return (b.durationMinutes || 30) - (a.durationMinutes || 30);
+      });
   }, [appointments, selectedDate, selectedBarberId]);
 
-  const positionedAppointments = useMemo(
-    () => computeOverlapLayout(dayAppointments),
-    [dayAppointments]
-  );
+  // Layout em colunas lado a lado para horários sobrepostos (estilo Google Calendar)
+  const laidOutAppointments = useMemo(() => {
+    interface PositionedItem {
+      appt: AppointmentRecord;
+      startMin: number;
+      endMin: number;
+      col: number;
+      totalCols: number;
+    }
+
+    const items = dayAppointments.map((appt) => {
+      const s = timeToMinutes(appt.startTime);
+      const e = s + Math.max(20, appt.durationMinutes || 30);
+      return { appt, startMin: s, endMin: e };
+    });
+
+    const result: PositionedItem[] = [];
+    let cluster: typeof items = [];
+    let clusterEnd = -1;
+
+    const flushCluster = () => {
+      if (cluster.length === 0) return;
+      const colEnds: number[] = [];
+      const assigned: Array<{
+        appt: AppointmentRecord;
+        startMin: number;
+        endMin: number;
+        col: number;
+      }> = [];
+
+      for (const item of cluster) {
+        let colIdx = colEnds.findIndex((end) => end <= item.startMin);
+        if (colIdx === -1) {
+          colIdx = colEnds.length;
+          colEnds.push(item.endMin);
+        } else {
+          colEnds[colIdx] = item.endMin;
+        }
+        assigned.push({ ...item, col: colIdx });
+      }
+
+      const totalCols = Math.max(1, colEnds.length);
+      for (const a of assigned) {
+        result.push({ ...a, totalCols });
+      }
+      cluster = [];
+      clusterEnd = -1;
+    };
+
+    for (const item of items) {
+      if (cluster.length === 0 || item.startMin < clusterEnd) {
+        cluster.push(item);
+        if (item.endMin > clusterEnd) clusterEnd = item.endMin;
+      } else {
+        flushCluster();
+        cluster.push(item);
+        clusterEnd = item.endMin;
+      }
+    }
+    flushCluster();
+
+    return result;
+  }, [dayAppointments]);
 
   // Calcula faixa de horas visível (padrão 08:00 às 20:00, expandindo se houver horário fora)
   const { startHour, endHour } = useMemo(() => {
@@ -333,7 +303,7 @@ export function AgendaCalendarView({
           </div>
         </div>
 
-        {/* Pills de Barbeiros */}
+        {/* Pills de Barbeiros (igual ao topo direito do print!) */}
         {activeBarbers.length > 1 && (
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -437,28 +407,27 @@ export function AgendaCalendarView({
               );
             })}
 
-            {/* Blocos de Agendamentos (lado a lado quando sobrepostos, estilo Google Agenda) */}
-            {positionedAppointments.map(({ appt, startMin: aStart, endMin: aEnd, col, totalCols, colSpan }) => {
-              const dur = Math.max(20, aEnd - aStart);
+            {/* Blocos de Agendamentos (lado a lado quando há conflito de horário) */}
+            {laidOutAppointments.map(({ appt, startMin: aStart, col, totalCols }) => {
+              const dur = Math.max(20, appt.durationMinutes || 30);
               const top = ((aStart - startMin) / 60) * HOUR_HEIGHT_PX + 2;
               const height = Math.max(
                 36,
                 (dur / 60) * HOUR_HEIGHT_PX - 4
               );
-              const isCompact = height < 54;
+              const widthPct = 100 / totalCols;
+              const leftPct = col * widthPct;
               const isNarrow = totalCols > 1;
+              const isCompact = height < 54;
               const isPending = appt.status === "pending";
               const isWalkIn = appt.origin === "walkin";
               const totalWithTip = (appt.priceCents || 0) + (appt.paid ? appt.tipCents || 0 : 0);
 
-              const leftPct = (col / totalCols) * 100;
-              const widthPct = (colSpan / totalCols) * 100;
-
               const cardStyle = isPending
-                ? "border-amber-500/55 bg-zinc-950/95 bg-[linear-gradient(135deg,rgba(245,158,11,0.16),rgba(245,158,11,0.08))] border-l-amber-400"
+                ? "border-amber-500/50 bg-[#1a160c] border-l-amber-400"
                 : isWalkIn
-                  ? "border-violet-500/55 bg-zinc-950/95 bg-[linear-gradient(135deg,rgba(139,92,246,0.18),rgba(139,92,246,0.08))] border-l-violet-400"
-                  : "border-emerald-500/45 bg-zinc-950/95 bg-[linear-gradient(135deg,rgba(16,185,129,0.16),rgba(16,185,129,0.07))] border-l-emerald-400";
+                  ? "border-violet-500/50 bg-[#171124] border-l-violet-400"
+                  : "border-emerald-500/40 bg-[#0d1c17] border-l-emerald-400";
 
               return (
                 <div
@@ -467,8 +436,8 @@ export function AgendaCalendarView({
                   style={{
                     top: `${top}px`,
                     height: `${height}px`,
-                    left: `calc(${leftPct}% + 6px)`,
-                    width: `calc(${widthPct}% - 10px)`,
+                    left: `calc(${leftPct}% + 4px)`,
+                    width: `calc(${widthPct}% - 8px)`,
                   }}
                   role="button"
                   tabIndex={0}
@@ -480,26 +449,24 @@ export function AgendaCalendarView({
                   }}
                   className={`absolute rounded-xl border border-l-4 ${
                     isNarrow ? "px-2 py-1" : "px-3 py-1.5"
-                  } flex items-start justify-between gap-1.5 overflow-hidden cursor-pointer hover:brightness-110 hover:z-30 shadow-md transition z-20 ${cardStyle}`}
+                  } flex items-start justify-between gap-1.5 overflow-hidden cursor-pointer hover:brightness-110 transition z-20 ${cardStyle}`}
                 >
                   <div className="min-w-0 flex-1">
                     {isCompact ? (
                       <p className="text-xs text-white truncate leading-tight">
-                        <span className="font-mono text-[10px] sm:text-[11px] text-zinc-400 mr-1">
+                        <span className="font-mono text-[11px] text-zinc-400 mr-1.5">
                           {appt.startTime}–{appt.endTime}
                         </span>
                         <strong className="font-bold">{appt.customerName}</strong>
-                        {!isNarrow && (
-                          <span className="text-zinc-400 ml-1.5 text-[11px]">
-                            {appt.serviceName}
-                          </span>
-                        )}
+                        <span className="text-zinc-400 ml-1.5 text-[11px]">
+                          {appt.serviceName}
+                        </span>
                       </p>
                     ) : (
                       <div className="space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1 text-[10px] sm:text-[11px]">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                           <span className="font-mono text-zinc-400">
-                            {appt.startTime}–{appt.endTime}
+                            {appt.startTime} – {appt.endTime}
                           </span>
                           <span
                             className={`inline-flex items-center gap-0.5 font-bold ${
@@ -531,7 +498,7 @@ export function AgendaCalendarView({
                     )}
                   </div>
 
-                  {/* Pill de Preço / Pagamento */}
+                  {/* Pill de Preço / Pagamento (igual ao print!) */}
                   {totalWithTip > 0 && (
                     <button
                       type="button"
@@ -544,15 +511,13 @@ export function AgendaCalendarView({
                           ? "Pago (clique para modificar pagamento ou gorjeta)"
                           : "A pagar (clique para marcar como pago)"
                       }
-                      className={`shrink-0 inline-flex items-center gap-0.5 rounded-full ${
-                        isNarrow ? "px-1.5 py-0.5 text-[10px]" : "px-2.5 py-1 text-[11px]"
-                      } font-extrabold transition cursor-pointer ${
+                      className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
                         appt.paid
                           ? "bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
                           : "bg-zinc-900 border border-zinc-700 text-zinc-200 hover:border-orange-500"
                       }`}
                     >
-                      <DollarSign className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                      <DollarSign className="w-3 h-3" />
                       {formatPriceBRL(totalWithTip)}
                     </button>
                   )}
@@ -560,7 +525,7 @@ export function AgendaCalendarView({
               );
             })}
 
-            {/* Linha vermelha do horário atual */}
+            {/* Linha vermelha do horário atual (igual ao print!) */}
             {showNowLine && nowInfo && (
               <div
                 style={{ top: `${nowLineTopPx}px` }}
