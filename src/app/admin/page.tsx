@@ -385,65 +385,137 @@ export default function AdminPage() {
     access: "Configurações",
   };
 
+  const navTabs = [
+    ["dashboard", "Painel", BarChart3],
+    ["agenda", "Agenda", Calendar],
+    ["customers", "Clientes", Users],
+    ["inventory", "Estoque", Package],
+    ["finance", "Financeiro", Wallet],
+    ["access", "Config", Settings],
+  ] as const;
+
   return (
-    <div className="min-h-screen flex flex-col pb-24">
-      <div className="h-1 w-full bg-gradient-to-r from-red-600 via-white to-blue-600 opacity-80" />
-
-      {/* Top bar fixa */}
-      <header className="sticky top-0 z-40 border-b border-zinc-800/90 bg-[#070709]/92 backdrop-blur-lg">
-        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg overflow-hidden border border-orange-500/40 bg-black shrink-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/logo-lorak.jpg"
-                alt="Lorak Admin"
-                className="w-full h-full object-contain"
-              />
-            </div>
-            <div className="min-w-0 leading-tight">
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-orange-400">
-                Lorak Admin
-              </p>
-              <h1 className="text-sm font-bold text-white truncate">
-                {tabTitles[activeTab]}
-              </h1>
-            </div>
+    <div className="min-h-screen bg-[#09090b] text-zinc-100 pb-24 lg:pb-10 lg:flex">
+      {/* Desktop Sidebar (lg+) */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-zinc-800/80 bg-zinc-950/95">
+        <div className="px-5 py-5 border-b border-zinc-800/70 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl overflow-hidden border border-zinc-800 bg-black flex items-center justify-center shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo-lorak.jpg"
+              alt="Lorak Barbearia"
+              className="w-full h-full object-contain"
+            />
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="hidden sm:inline text-[11px] text-zinc-400 max-w-[160px] truncate">
+          <div className="min-w-0">
+            <p className="font-display text-base uppercase tracking-wide text-white leading-tight truncate">
+              {BARBERSHOP_INFO.name}
+            </p>
+            <p className="text-[11px] text-zinc-500 truncate">
               {firebaseUser.email}
-            </span>
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Sair"
-              className="p-2 rounded-lg border border-zinc-800 text-zinc-400 hover:text-red-400 cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            </p>
           </div>
         </div>
-      </header>
 
-      <main className="flex-1 max-w-2xl w-full mx-auto px-4 pt-4 space-y-4">
-        {/* Dica discreta de instalação PWA no Safari iOS */}
-        {showIosTip && (
-          <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-3 flex items-center justify-between gap-2 text-xs text-orange-200">
-            <span className="flex items-center gap-2">
-              <Share className="w-4 h-4 text-orange-400 shrink-0" />
-              No Safari, toque em <strong>Compartilhar → Adicionar à Tela de Início</strong> para usar como app!
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowIosTip(false)}
-              className="text-orange-300 font-bold px-1 cursor-pointer"
-            >
-              ✕
-            </button>
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+            Gestão
+          </p>
+          {navTabs.map(([key, label, Icon]) => {
+            const active = activeTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setActiveTab(key)}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                  active
+                    ? "bg-orange-500/12 text-orange-400 border border-orange-500/25"
+                    : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/70 border border-transparent"
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-3 border-t border-zinc-800/70 flex items-center justify-between gap-2">
+          <Link
+            href="/"
+            target="_blank"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-[11px] font-semibold text-zinc-300 hover:text-white hover:border-zinc-700 transition"
+          >
+            Ver Site
+          </Link>
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Sair"
+            className="p-2 rounded-xl border border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:text-rose-400 transition cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </aside>
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top bar fixa mobile */}
+        <header className="lg:hidden sticky top-0 z-40 border-b border-zinc-800/80 bg-zinc-950/95 backdrop-blur-lg">
+          <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg overflow-hidden border border-zinc-800 bg-black shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/logo-lorak.jpg"
+                  alt="Lorak Admin"
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-orange-400">
+                  Lorak Admin
+                </p>
+                <h1 className="text-sm font-bold text-white truncate">
+                  {tabTitles[activeTab]}
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden sm:inline text-[11px] text-zinc-500 max-w-[160px] truncate">
+                {firebaseUser.email}
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Sair"
+                className="p-2 rounded-lg border border-zinc-800 text-zinc-400 hover:text-rose-400 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-        )}
+        </header>
+
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5 lg:pt-7 space-y-4">
+          {/* Dica discreta de instalação PWA no Safari iOS */}
+          {showIosTip && (
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 flex items-center justify-between gap-2 text-xs text-zinc-300">
+              <span className="flex items-center gap-2">
+                <Share className="w-4 h-4 text-orange-400 shrink-0" />
+                No Safari, toque em <strong>Compartilhar → Adicionar à Tela de Início</strong> para usar como app!
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowIosTip(false)}
+                className="text-zinc-400 hover:text-white font-bold px-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          )}
 
         {activeTab === "dashboard" && (
           <AdminDashboardTab
@@ -484,19 +556,10 @@ export default function AdminPage() {
         onAcknowledge={handleAcknowledgeWhatsNew}
       />
 
-      {/* Bottom Navigation estilo app nativo iOS/PWA */}
-      <nav className="fixed bottom-0 inset-x-0 z-40 border-t border-zinc-800/90 bg-[#0A0A0D]/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom)]">
-        <div className="max-w-2xl mx-auto grid grid-cols-6 h-16 px-1">
-          {(
-            [
-              ["dashboard", "Painel", BarChart3],
-              ["agenda", "Agenda", Calendar],
-              ["customers", "Clientes", Users],
-              ["inventory", "Estoque", Package],
-              ["finance", "Financeiro", Wallet],
-              ["access", "Config", Settings],
-            ] as const
-          ).map(([key, label, Icon]) => {
+      {/* Bottom Navigation estilo app nativo iOS/PWA (apenas mobile/tablet) */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-zinc-800/90 bg-zinc-950/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom)]">
+        <div className="max-w-4xl mx-auto grid grid-cols-6 h-16 px-1">
+          {navTabs.map(([key, label, Icon]) => {
             const active = activeTab === key;
             return (
               <button
@@ -514,6 +577,7 @@ export default function AdminPage() {
           })}
         </div>
       </nav>
+      </div>
     </div>
   );
 }

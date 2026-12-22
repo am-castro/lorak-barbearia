@@ -3,26 +3,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  Award,
   BarChart3,
+  Cake,
   CalendarRange,
   Clock,
   CreditCard,
-  Crown,
   DollarSign,
-  Gift,
   HardDrive,
   Loader2,
   Package,
   Receipt,
   RefreshCw,
   Scissors,
-  Search,
   ShoppingBag,
-  Sparkles,
   TrendingUp,
-  UserPlus,
-  Users,
   X,
 } from "lucide-react";
 import type {
@@ -38,7 +32,7 @@ import {
   renderMessageTemplate,
   type MessageTemplatesConfig,
 } from "@/lib/message-templates";
-import { formatPhoneDisplay, formatPhoneInput } from "@/lib/phone";
+import { formatPhoneDisplay } from "@/lib/phone";
 import { getFortalezaNow } from "@/lib/schedule";
 import { AdminBarberReportsSection } from "@/components/admin/AdminBarberReportsSection";
 
@@ -107,15 +101,6 @@ export function AdminDashboardTab({
     getFortalezaNow().dateStr
   );
   const [selectedWeekday, setSelectedWeekday] = useState<number | null>(null);
-
-  // Base de clientes busca & modal
-  const [customerSearch, setCustomerSearch] = useState("");
-  const [customerModal, setCustomerModal] = useState<{
-    phone: string;
-    name: string;
-    notes: string;
-  } | null>(null);
-  const [savingCustomer, setSavingCustomer] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -464,53 +449,6 @@ export function AdminDashboardTab({
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
   }, [confirmedInPeriod]);
 
-  // Ranking de Clientes Mais Fiéis no período (APENAS cortes PAGOS)
-  const loyalClients = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        phone: string;
-        name: string;
-        cuts: number;
-        totalSpentCents: number;
-        lastDate: string;
-        isRegistered: boolean;
-      }
-    >();
-
-    for (const a of paidInPeriod) {
-      const registered = customersMap.get(a.phone);
-      const displayName = registered?.name || a.customerName || "Cliente";
-      const prev = map.get(a.phone) ?? {
-        phone: a.phone,
-        name: displayName,
-        cuts: 0,
-        totalSpentCents: 0,
-        lastDate: a.date,
-        isRegistered: Boolean(registered),
-      };
-      prev.cuts += 1;
-      prev.totalSpentCents += a.priceCents || 0;
-      if (a.date > prev.lastDate) prev.lastDate = a.date;
-      if (registered) {
-        prev.name = registered.name;
-        prev.isRegistered = true;
-      }
-      map.set(a.phone, prev);
-    }
-
-    return Array.from(map.values()).sort((a, b) => {
-      if (b.cuts !== a.cuts) return b.cuts - a.cuts;
-      return b.totalSpentCents - a.totalSpentCents;
-    });
-  }, [paidInPeriod, customersMap]);
-
-  const uniqueClientsCount = useMemo(
-    () => new Set(confirmedInPeriod.map((a) => a.phone)).size,
-    [confirmedInPeriod]
-  );
-  const returningClientsCount = loyalClients.filter((c) => c.cuts >= 2).length;
-
   // Movimento por dia da semana (agrupando os agendamentos por dia da semana + data de referência)
   const weekdayStats = useMemo(() => {
     const groups: AppointmentRecord[][] = [[], [], [], [], [], [], []];
@@ -562,45 +500,6 @@ export function AdminDashboardTab({
   const selectedWeekdayData =
     selectedWeekday !== null ? weekdayStats[selectedWeekday] : null;
 
-  // Total histórico de cortes por telefone (para base de clientes)
-  const lifetimeCutsByPhone = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const a of appointments) {
-      if (a.status === "confirmed") {
-        map.set(a.phone, (map.get(a.phone) ?? 0) + 1);
-      }
-    }
-    return map;
-  }, [appointments]);
-
-  const filteredCustomersList = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      (c) => c.name.toLowerCase().includes(q) || c.phone.includes(q.replace(/\D/g, ""))
-    );
-  }, [customers, customerSearch]);
-
-  async function handleSaveCustomer(e: React.FormEvent) {
-    e.preventDefault();
-    if (!customerModal) return;
-    setSavingCustomer(true);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch("/api/admin/customers", {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify(customerModal),
-      });
-      if (res.ok) {
-        setCustomerModal(null);
-        await load();
-      }
-    } finally {
-      setSavingCustomer(false);
-    }
-  }
-
   const dueRecurringExpenses = useMemo(() => {
     if (!todayIso) return [];
     const [ty, tm, td] = todayIso.split("-").map(Number);
@@ -630,154 +529,188 @@ export function AdminDashboardTab({
   }
 
   const maxServiceCount = topServices[0]?.count || 1;
-  const champion = loyalClients[0];
+  const finalBusinessNetCents =
+    netCollectedCents +
+    inventoryMetrics.productNetProfitCents -
+    inventoryMetrics.expensesTotalCents;
+  const isFinalPositive = finalBusinessNetCents >= 0;
 
   return (
     <div key={`${period}-${startDate}-${endDate}`} className="space-y-5">
-      {/* Alerta de Aniversariantes de Hoje */}
-      {birthdayClientsToday.length > 0 && (
-        <div className="rounded-2xl border border-pink-500/40 bg-pink-500/10 px-4 py-3.5 space-y-2.5 animate-fade-in-up">
-          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-pink-300">
-            <Gift className="w-4 h-4 text-pink-400 shrink-0" />
-            🎂 Aniversariante(s) de Hoje ({birthdayClientsToday.length})
-          </div>
-          <div className="space-y-2">
-            {birthdayClientsToday.map((c) => {
-              const msg = renderMessageTemplate(templates.birthdayClient, {
-                clientName: c.name,
-                clientPhone: formatPhoneDisplay(c.phone),
-              });
-              return (
-                <div
-                  key={c.phone}
-                  className="rounded-xl border border-pink-500/25 bg-zinc-950/70 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
-                  <span className="font-bold text-white">
-                    🎉 {c.name}{" "}
-                    <span className="text-zinc-400 font-normal">
-                      ({formatPhoneDisplay(c.phone)})
-                    </span>
-                  </span>
-                  <a
-                    href={`https://wa.me/55${c.phone}?text=${encodeURIComponent(
-                      msg
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-1.5 text-[11px] font-extrabold text-zinc-950 hover:brightness-110 transition"
-                  >
-                    Enviar Parabéns no WhatsApp
-                  </a>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Lembrete de Gastos Recorrentes (Mensais / Anuais) */}
-      {dueRecurringExpenses.length > 0 && (
-        <div className="rounded-2xl border border-violet-500/40 bg-violet-500/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-fade-in-up">
-          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <Receipt className="w-4 h-4 text-violet-300 shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-violet-200">
-                Lembrete: {dueRecurringExpenses.length} gasto(s) recorrente(s) próximo(s) ou vencido(s)
-              </p>
-              <p className="text-[11px] text-violet-300/85 truncate">
-                {dueRecurringExpenses
-                  .map((e) => `${e.title} (${formatPriceBRL(e.amountCents)})`)
-                  .join(" • ")}
-              </p>
+      {/* Alertas operacionais discretos */}
+      {(birthdayClientsToday.length > 0 ||
+        dueRecurringExpenses.length > 0 ||
+        !hasTodayBackup ||
+        inventoryMetrics.lowStockProducts.length > 0) && (
+        <div className="space-y-2 animate-fade-in-up">
+          {birthdayClientsToday.length > 0 && (
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 px-4 py-3 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                <Cake className="w-4 h-4 text-orange-400 shrink-0" />
+                Aniversariante(s) de Hoje ({birthdayClientsToday.length})
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {birthdayClientsToday.map((c) => {
+                  const msg = renderMessageTemplate(templates.birthdayClient, {
+                    clientName: c.name,
+                    clientPhone: formatPhoneDisplay(c.phone),
+                  });
+                  return (
+                    <div
+                      key={c.phone}
+                      className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-semibold text-white truncate">
+                        {c.name}{" "}
+                        <span className="text-zinc-500 font-normal">
+                          ({formatPhoneDisplay(c.phone)})
+                        </span>
+                      </span>
+                      <a
+                        href={`https://wa.me/55${c.phone}?text=${encodeURIComponent(
+                          msg
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-emerald-400 hover:border-emerald-500/50 transition shrink-0"
+                      >
+                        Parabéns (WhatsApp)
+                      </a>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-          {onOpenFinance && (
-            <button
-              type="button"
-              onClick={onOpenFinance}
-              className="rounded-xl bg-violet-400 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-zinc-950 hover:bg-violet-300 transition cursor-pointer shrink-0"
-            >
-              Ver Financeiro
-            </button>
           )}
-        </div>
-      )}
 
-      {/* Alerta caso o backup de hoje ainda não tenha sido realizado */}
-      {!hasTodayBackup && (
-        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/12 px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-fade-in-up">
-          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <HardDrive className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-amber-200">
-                Backup de hoje ainda não realizado
-              </p>
-              <p className="text-[11px] text-amber-300/80">
-                Salve um backup em Config → Backups para manter seus dados protegidos.
-              </p>
+          {dueRecurringExpenses.length > 0 && (
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <Receipt className="w-4 h-4 text-orange-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-zinc-200">
+                    {dueRecurringExpenses.length} gasto(s) recorrente(s) próximo(s) ou vencido(s)
+                  </p>
+                  <p className="text-[11px] text-zinc-500 truncate">
+                    {dueRecurringExpenses
+                      .map((e) => `${e.title} (${formatPriceBRL(e.amountCents)})`)
+                      .join(" • ")}
+                  </p>
+                </div>
+              </div>
+              {onOpenFinance && (
+                <button
+                  type="button"
+                  onClick={onOpenFinance}
+                  className="rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-200 hover:border-orange-500/50 hover:text-orange-400 transition cursor-pointer shrink-0"
+                >
+                  Ver Financeiro
+                </button>
+              )}
             </div>
-          </div>
-          {onOpenBackups && (
-            <button
-              type="button"
-              onClick={onOpenBackups}
-              className="rounded-xl bg-amber-400 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-zinc-950 hover:bg-amber-300 transition cursor-pointer shrink-0"
-            >
-              Fazer Backup
-            </button>
+          )}
+
+          {!hasTodayBackup && (
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <HardDrive className="w-4 h-4 text-amber-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-zinc-200">
+                    Backup de hoje ainda não realizado
+                  </p>
+                  <p className="text-[11px] text-zinc-500">
+                    Mantenha seus dados protegidos em Config → Backups.
+                  </p>
+                </div>
+              </div>
+              {onOpenBackups && (
+                <button
+                  type="button"
+                  onClick={onOpenBackups}
+                  className="rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-zinc-200 hover:border-orange-500/50 hover:text-orange-400 transition cursor-pointer shrink-0"
+                >
+                  Fazer Backup
+                </button>
+              )}
+            </div>
+          )}
+
+          {inventoryMetrics.lowStockProducts.length > 0 && (
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/90 px-4 py-3 flex items-center gap-2.5 text-xs">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-semibold text-zinc-200 flex items-center gap-1.5">
+                  <Package className="w-3.5 h-3.5 text-zinc-400" />
+                  Estoque baixo ({inventoryMetrics.lowStockProducts.length}{" "}
+                  {inventoryMetrics.lowStockProducts.length === 1
+                    ? "produto"
+                    : "produtos"}
+                  )
+                </p>
+                <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+                  {inventoryMetrics.lowStockProducts
+                    .map((p) => `${p.name} (${p.stockQty} un.)`)
+                    .join(" • ")}
+                </p>
+              </div>
+            </div>
           )}
         </div>
       )}
 
       {/* Cabeçalho + Filtros de Período */}
-      <div className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 space-y-3 animate-fade-in-up">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-orange-400" />
-            <span className="text-xs font-bold uppercase tracking-wider text-orange-400">
-              {periodLabel}
-            </span>
+      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-3 animate-fade-in-up">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-xl uppercase tracking-wide text-white flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-orange-400" />
+              Visão Geral
+            </h2>
+            <p className="text-xs text-zinc-500">{periodLabel}</p>
           </div>
-          <button
-            type="button"
-            onClick={load}
-            className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-orange-400 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Atualizar
-          </button>
-        </div>
 
-        <div className="grid grid-cols-5 gap-1.5">
-          {(
-            [
-              ["day", "Dia"],
-              ["week", "Semana"],
-              ["month", "Mês"],
-              ["year", "Ano"],
-              ["custom", "Período"],
-            ] as const
-          ).map(([key, label]) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-zinc-800 bg-zinc-900/70 p-1 gap-0.5">
+              {(
+                [
+                  ["day", "Dia"],
+                  ["week", "7d"],
+                  ["month", "Mês"],
+                  ["year", "Ano"],
+                  ["custom", "Período"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setPeriod(key)}
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                    period === key
+                      ? "bg-orange-500 text-zinc-950"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
             <button
-              key={key}
               type="button"
-              onClick={() => setPeriod(key)}
-              className={`rounded-xl py-2 text-xs font-bold border transition cursor-pointer ${
-                period === key
-                  ? "bg-orange-500 text-zinc-950 border-orange-500 shadow-md shadow-orange-950/40"
-                  : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white"
-              }`}
+              onClick={load}
+              className="p-2 rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white cursor-pointer"
+              title="Atualizar dados"
             >
-              {label}
+              <RefreshCw className="w-4 h-4" />
             </button>
-          ))}
+          </div>
         </div>
 
         {period === "custom" && (
-          <div className="grid grid-cols-2 gap-2.5 pt-1 animate-fade-in-up">
+          <div className="grid grid-cols-2 sm:max-w-md gap-2.5 pt-1 animate-fade-in-up">
             <div className="space-y-1">
               <label className="text-[11px] text-zinc-400 flex items-center gap-1">
-                <CalendarRange className="w-3 h-3 text-orange-400" />
+                <CalendarRange className="w-3 h-3 text-zinc-500" />
                 Início
               </label>
               <input
@@ -789,7 +722,7 @@ export function AdminDashboardTab({
             </div>
             <div className="space-y-1">
               <label className="text-[11px] text-zinc-400 flex items-center gap-1">
-                <CalendarRange className="w-3 h-3 text-orange-400" />
+                <CalendarRange className="w-3 h-3 text-zinc-500" />
                 Fim
               </label>
               <input
@@ -803,736 +736,425 @@ export function AdminDashboardTab({
         )}
       </div>
 
-      {/* KPIs Principais: Arrecadado (Pago) vs Previsto (A Receber) */}
-      <div className="grid grid-cols-2 gap-3">
-        <div
-          className="rounded-2xl border border-emerald-500/35 bg-gradient-to-br from-emerald-500/12 via-zinc-950 to-zinc-950 p-4 space-y-1.5 animate-fade-in-up"
-          style={{ animationDelay: "40ms" }}
-        >
+      {/* Linha 1: 4 KPIs Executivos */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-2 animate-fade-in-up">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               Líquido (Pago)
             </span>
             <DollarSign className="w-4 h-4 text-emerald-400" />
           </div>
-          <p className="font-display text-2xl sm:text-3xl font-bold text-emerald-400">
+          <p className="font-display text-2xl sm:text-3xl font-bold text-white">
             {formatPriceBRL(netCollectedCents)}
           </p>
-          <div className="text-[11px] text-zinc-400 space-y-0.5">
+          <div className="text-[11px] text-zinc-500 space-y-0.5 pt-0.5 border-t border-zinc-800/60">
             <p>
-              Bruto: <strong className="text-zinc-200">{formatPriceBRL(collectedRevenueCents)}</strong> ({paidInPeriod.length}/{totalCuts})
+              Bruto: <span className="text-zinc-300">{formatPriceBRL(collectedRevenueCents)}</span> ({paidInPeriod.length}/{totalCuts})
             </p>
-            <p className={totalTipsCents > 0 ? "text-emerald-400 font-semibold" : "text-zinc-500"}>
-              Gorjetas: +{formatPriceBRL(totalTipsCents)}
-              {tippedCount > 0 ? ` (${tippedCount})` : ""}
-            </p>
-            <p className={totalDiscountsCents > 0 ? "text-amber-400 font-semibold" : "text-zinc-500"}>
-              Descontos: -{formatPriceBRL(totalDiscountsCents)}
-              {discountedCount > 0 ? ` (${discountedCount})` : ""}
-            </p>
-            <p className={totalFeesCents > 0 ? "text-rose-400 font-semibold" : "text-zinc-500"}>
-              Taxas: -{formatPriceBRL(totalFeesCents)}
-            </p>
+            {totalTipsCents > 0 && (
+              <p className="text-emerald-400">
+                Gorjetas: +{formatPriceBRL(totalTipsCents)} ({tippedCount})
+              </p>
+            )}
+            {totalDiscountsCents > 0 && (
+              <p className="text-zinc-400">
+                Descontos: -{formatPriceBRL(totalDiscountsCents)} ({discountedCount})
+              </p>
+            )}
+            {totalFeesCents > 0 && (
+              <p className="text-rose-400/90">
+                Taxas: -{formatPriceBRL(totalFeesCents)}
+              </p>
+            )}
           </div>
         </div>
 
-        <div
-          className="rounded-2xl border border-orange-500/35 bg-gradient-to-br from-zinc-950 via-zinc-950 to-orange-950/30 p-4 space-y-1.5 animate-fade-in-up"
-          style={{ animationDelay: "90ms" }}
-        >
+        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-2 animate-fade-in-up">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-orange-300">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               Previsto (A Receber)
             </span>
             <Clock className="w-4 h-4 text-orange-400" />
           </div>
-          <p className="font-display text-2xl sm:text-3xl font-bold text-orange-400">
+          <p className="font-display text-2xl sm:text-3xl font-bold text-white">
             {formatPriceBRL(expectedRevenueCents)}
           </p>
-          <p className="text-[11px] text-zinc-400">
-            Total geral: {formatPriceBRL(totalRevenueCents)}
+          <p className="text-[11px] text-zinc-500 pt-0.5 border-t border-zinc-800/60">
+            Total geral: <span className="text-zinc-300">{formatPriceBRL(totalRevenueCents)}</span>
           </p>
         </div>
 
-        <div
-          className="rounded-2xl border border-zinc-800 bg-gradient-to-br from-zinc-950 to-zinc-900/70 p-4 space-y-1.5 animate-fade-in-up"
-          style={{ animationDelay: "140ms" }}
-        >
+        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-2 animate-fade-in-up">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Cortes / Atend.
+              Atendimentos
             </span>
-            <Scissors className="w-4 h-4 text-orange-400" />
+            <Scissors className="w-4 h-4 text-zinc-400" />
           </div>
-          <p className="font-display text-3xl font-bold text-white">
+          <p className="font-display text-2xl sm:text-3xl font-bold text-white">
             {totalCuts}
           </p>
-          <p className="text-[11px] text-zinc-500">
-            Ticket médio: {formatPriceBRL(avgTicketCents)}
-            {cancelledInPeriod.length > 0
-              ? ` • ${cancelledInPeriod.length} canc.`
-              : ""}
+          <p className="text-[11px] text-zinc-500 pt-0.5 border-t border-zinc-800/60">
+            Ticket médio: <span className="text-zinc-300">{formatPriceBRL(avgTicketCents)}</span>
+            {cancelledInPeriod.length > 0 ? ` • ${cancelledInPeriod.length} canc.` : ""}
           </p>
         </div>
 
-        <div
-          className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-1.5 animate-fade-in-up"
-          style={{ animationDelay: "190ms" }}
-        >
+        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-2 animate-fade-in-up">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Clientes Únicos
+              Resultado no Bolso
             </span>
-            <Users className="w-4 h-4 text-emerald-400" />
+            <TrendingUp
+              className={`w-4 h-4 ${
+                isFinalPositive ? "text-emerald-400" : "text-rose-400"
+              }`}
+            />
           </div>
-          <p className="font-display text-3xl font-bold text-white">
-            {uniqueClientsCount}
+          <p
+            className={`font-display text-2xl sm:text-3xl font-bold ${
+              isFinalPositive ? "text-emerald-400" : "text-rose-400"
+            }`}
+          >
+            {isFinalPositive ? "" : "-"}
+            {formatPriceBRL(Math.abs(finalBusinessNetCents))}
           </p>
-          <p className="text-[11px] text-emerald-400">
-            {returningClientsCount} recorrente(s) • {customers.length} salvos
+          <p className="text-[11px] text-zinc-500 pt-0.5 border-t border-zinc-800/60">
+            Serviços + Produtos − Gastos
           </p>
         </div>
       </div>
 
-      {/* Destaque Campeão de Fidelidade do Período */}
-      {champion && (
-        <div
-          className="relative overflow-hidden rounded-2xl border border-amber-500/45 bg-gradient-to-br from-amber-500/15 via-zinc-950 to-orange-950/30 p-5 space-y-3 shadow-xl shadow-black/40 animate-fade-in-up"
-          style={{ animationDelay: "220ms" }}
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-zinc-950 flex items-center justify-center shadow-lg shadow-amber-950/50 animate-crown shrink-0">
-                <Crown className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-300">
-                  Cliente #1 Mais Fiel — {periodLabel}
-                </p>
-                <h3 className="font-display text-2xl uppercase text-white leading-tight">
-                  {champion.name}
-                </h3>
-                <p className="text-xs text-zinc-300">
-                  {champion.cuts} {champion.cuts === 1 ? "corte" : "cortes"} •{" "}
-                  <span className="text-amber-300 font-bold">
-                    {formatPriceBRL(champion.totalSpentCents)}
-                  </span>{" "}
-                  • {formatPhoneDisplay(champion.phone)}
-                </p>
-              </div>
-            </div>
+      {/* Linha 2: Produtos, Gastos & Origem */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              Lucro Produtos
+            </span>
+            <ShoppingBag className="w-4 h-4 text-zinc-500" />
           </div>
-
-          <a
-            href={`https://wa.me/55${champion.phone}?text=${encodeURIComponent(
-              renderMessageTemplate(templates.loyalClient, {
-                clientName: champion.name,
-                clientPhone: formatPhoneDisplay(champion.phone),
-                clientCuts: champion.cuts,
-                clientLastVisit: formatShortDateBR(champion.lastDate),
-              })
-            )}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wide text-zinc-950 hover:bg-amber-300 transition"
-          >
-            <Gift className="w-4 h-4" />
-            Presentear / Parabenizar no WhatsApp
-          </a>
-        </div>
-      )}
-
-      {/* Serviços Mais Contratados */}
-      <section
-        className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-4 animate-fade-in-up"
-        style={{ animationDelay: "260ms" }}
-      >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-orange-400" />
-            <h3 className="font-display text-lg uppercase tracking-wide text-white">
-              Serviços Mais Contratados
-            </h3>
-          </div>
-          <span className="text-[11px] text-zinc-500">
-            {topServices.length} tipo(s)
-          </span>
-        </div>
-
-        {topServices.length === 0 ? (
-          <p className="text-xs text-zinc-500 text-center py-6">
-            Nenhum atendimento confirmado neste período.
+          <p className="font-display text-2xl font-bold text-white">
+            {formatPriceBRL(inventoryMetrics.productNetProfitCents)}
           </p>
-        ) : (
-          <div className="space-y-3">
-            {topServices.map((s, idx) => {
-              const widthPct = Math.max(
-                8,
-                Math.round((s.count / maxServiceCount) * 100)
-              );
-              const sharePct =
-                totalCuts > 0 ? Math.round((s.count / totalCuts) * 100) : 0;
-              return (
-                <div key={s.name} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs gap-2">
-                    <span className="font-semibold text-white truncate">
-                      {idx + 1}. {s.name}
-                    </span>
-                    <span className="text-zinc-300 shrink-0">
-                      <strong className="text-orange-400">{s.count}x</strong> ({sharePct}%) •{" "}
-                      {formatPriceBRL(s.revenueCents)}
-                    </span>
-                  </div>
-                  <div className="h-2.5 w-full rounded-full bg-zinc-900 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-orange-500 via-amber-400 to-orange-400 animate-bar-x"
-                      style={{
-                        width: `${widthPct}%`,
-                        animationDelay: `${idx * 80}ms`,
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Comparativo: Com Agendamento vs Sem Agendamento (Avulso) */}
-      <section
-        className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-3.5 animate-fade-in-up"
-        style={{ animationDelay: "260ms" }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="font-display text-lg uppercase tracking-wide text-white">
-              Agendamento vs Sem Agendamento
-            </h3>
-            <p className="text-[11px] text-zinc-400">
-              Lucro líquido e volume de cortes pagos por origem no período
-            </p>
-          </div>
-          <span className="text-[11px] font-bold text-zinc-400">
-            {originStats.scheduled.count + originStats.walkin.count} cortes
-          </span>
+          <p className="text-[11px] text-zinc-500">
+            Vendas: {formatPriceBRL(inventoryMetrics.productSaleGrossCents)} •{" "}
+            {inventoryMetrics.productUnitsSold} un.
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="rounded-xl border border-orange-500/30 bg-orange-500/[0.05] p-3.5 space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-orange-400">
-                Via Agendamento
-              </span>
-              <span className="text-[11px] font-bold text-orange-300">
-                {originStats.scheduled.pct}%
-              </span>
-            </div>
-            <p className="font-display text-2xl font-bold text-white">
-              {formatPriceBRL(originStats.scheduled.netCents)}
-            </p>
-            <p className="text-[11px] text-zinc-400">
-              {originStats.scheduled.paidCount} pagos ({originStats.scheduled.count}{" "}
-              total) • Bruto {formatPriceBRL(originStats.scheduled.grossCents)}
-            </p>
+        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              Gastos / Mantimentos
+            </span>
+            <Receipt className="w-4 h-4 text-zinc-500" />
           </div>
-
-          <div className="rounded-xl border border-violet-500/30 bg-violet-500/[0.06] p-3.5 space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
-                Sem Agendamento (Avulso)
-              </span>
-              <span className="text-[11px] font-bold text-violet-300">
-                {originStats.walkin.pct}%
-              </span>
-            </div>
-            <p className="font-display text-2xl font-bold text-white">
-              {formatPriceBRL(originStats.walkin.netCents)}
-            </p>
-            <p className="text-[11px] text-zinc-400">
-              {originStats.walkin.paidCount} pagos ({originStats.walkin.count}{" "}
-              total) • Bruto {formatPriceBRL(originStats.walkin.grossCents)}
-            </p>
-          </div>
+          <p className="font-display text-2xl font-bold text-rose-400">
+            -{formatPriceBRL(inventoryMetrics.expensesTotalCents)}
+          </p>
+          <p className="text-[11px] text-zinc-500">
+            {inventoryMetrics.expensesCount}{" "}
+            {inventoryMetrics.expensesCount === 1 ? "lançamento" : "lançamentos"}
+          </p>
         </div>
 
-        {(originStats.scheduled.netCents > 0 || originStats.walkin.netCents > 0) && (
-          <div className="h-2.5 w-full rounded-full overflow-hidden bg-zinc-900 flex">
-            <div
-              className="h-full bg-orange-500 transition-all duration-500"
-              style={{ width: `${originStats.scheduled.pct}%` }}
-            />
-            <div
-              className="h-full bg-violet-500 transition-all duration-500"
-              style={{ width: `${originStats.walkin.pct}%` }}
-            />
-          </div>
-        )}
-      </section>
-
-      {/* Métodos de Pagamento Mais Usados no Período (exibido quando há pagamentos no período) */}
-      {paymentMethodStats.length > 0 && (
-        <section
-          className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-3.5 animate-fade-in-up"
-          style={{ animationDelay: "285ms" }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-emerald-400" />
-              <h3 className="font-display text-lg uppercase tracking-wide text-white">
-                Formas de Pagamento
-              </h3>
-            </div>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-300">
-              Mais usado: {paymentMethodStats[0].name}
+        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              Agendado vs Avulso
+            </span>
+            <span className="text-[11px] text-zinc-500">
+              {originStats.scheduled.count + originStats.walkin.count} cortes
             </span>
           </div>
-
-          <div className="space-y-3">
-            {paymentMethodStats.map((pm, idx) => {
-              const maxPm = paymentMethodStats[0].count || 1;
-              const widthPct = Math.max(10, Math.round((pm.count / maxPm) * 100));
-              const sharePct = Math.round((pm.count / paidInPeriod.length) * 100);
-              return (
-                <div key={pm.name} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs gap-2">
-                    <span className="font-semibold text-white truncate">
-                      {pm.name}
-                    </span>
-                    <span className="text-zinc-300 shrink-0">
-                      <strong className="text-emerald-400">{pm.count}x</strong> ({sharePct}%) •{" "}
-                      {formatPriceBRL(pm.netCents)}
-                      {pm.feeCents > 0 && (
-                        <span className="text-rose-400">
-                          {" "}(-{formatPriceBRL(pm.feeCents)})
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 animate-bar-x"
-                      style={{
-                        width: `${widthPct}%`,
-                        animationDelay: `${idx * 70}ms`,
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+          <div className="flex items-baseline justify-between gap-2 text-xs">
+            <div>
+              <p className="text-[11px] text-orange-400 font-semibold">
+                Agendado ({originStats.scheduled.pct}%)
+              </p>
+              <p className="font-bold text-white">
+                {formatPriceBRL(originStats.scheduled.netCents)}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[11px] text-zinc-400 font-semibold">
+                Avulso ({originStats.walkin.pct}%)
+              </p>
+              <p className="font-bold text-zinc-200">
+                {formatPriceBRL(originStats.walkin.netCents)}
+              </p>
+            </div>
           </div>
-        </section>
-      )}
+          {(originStats.scheduled.netCents > 0 || originStats.walkin.netCents > 0) && (
+            <div className="h-2 w-full rounded-full overflow-hidden bg-zinc-900 flex">
+              <div
+                className="h-full bg-orange-500 transition-all duration-500"
+                style={{ width: `${originStats.scheduled.pct}%` }}
+              />
+              <div
+                className="h-full bg-zinc-500 transition-all duration-500"
+                style={{ width: `${originStats.walkin.pct}%` }}
+              />
+            </div>
+          )}
+        </div>
+      </div>
 
-      {/* Movimento por Dia da Semana (clicável para inspecionar os horários usados) */}
-      <section
-        className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-4 animate-fade-in-up"
-        style={{ animationDelay: "310ms" }}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-orange-400" />
+      {/* Linha 3: Movimento por Dia (7 cols) + Serviços & Pagamentos (5 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <section className="lg:col-span-7 rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
               <h3 className="font-display text-lg uppercase tracking-wide text-white">
                 Movimento por Dia da Semana
               </h3>
-            </div>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
-              Toque em uma barra para ver os horários agendados naquele dia.
-            </p>
-          </div>
-        </div>
-
-        {(busiestDay || quietestOpenDay) && totalCuts > 0 && (
-          <div className="flex flex-wrap gap-2 text-[11px]">
-            {busiestDay && (
-              <span className="px-2.5 py-1 rounded-full bg-orange-500/15 border border-orange-500/35 text-orange-300 font-semibold">
-                Mais disputado: <strong>{busiestDay.fullLabel}</strong> ({busiestDay.count})
-              </span>
-            )}
-            {quietestOpenDay && quietestOpenDay.dayOfWeek !== busiestDay?.dayOfWeek && (
-              <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-semibold">
-                Mais livre: <strong>{quietestOpenDay.fullLabel}</strong> ({quietestOpenDay.count})
-              </span>
-            )}
-          </div>
-        )}
-
-        <div className="grid grid-cols-7 gap-1 items-end h-36 pt-2">
-          {weekdayStats.map((day, idx) => {
-            const isSelected = selectedWeekday === day.dayOfWeek;
-            return (
-              <button
-                key={day.label}
-                type="button"
-                onClick={() =>
-                  setSelectedWeekday((curr) =>
-                    curr === day.dayOfWeek ? null : day.dayOfWeek
-                  )
-                }
-                className={`flex flex-col items-center gap-1 h-full justify-end rounded-xl px-0.5 py-1 transition cursor-pointer ${
-                  isSelected
-                    ? "bg-orange-500/15 ring-1 ring-orange-500/60"
-                    : day.isToday
-                      ? "bg-zinc-900/70 ring-1 ring-zinc-700/70"
-                      : "hover:bg-zinc-900/70"
-                }`}
-              >
-                <span
-                  className={`text-[10px] font-bold ${
-                    isSelected ? "text-orange-300" : "text-orange-400/90"
-                  }`}
-                >
-                  {day.count > 0 ? day.count : "0"}
-                </span>
-                <div className="w-full flex-1 flex items-end justify-center">
-                  <div
-                    className={`w-full max-w-[24px] rounded-t-lg animate-bar-y transition ${
-                      day.count > 0
-                        ? isSelected
-                          ? "bg-gradient-to-t from-orange-500 to-amber-300 shadow-md shadow-orange-500/30"
-                          : "bg-gradient-to-t from-orange-600 to-amber-400"
-                        : "bg-zinc-800/80"
-                    }`}
-                    style={{
-                      height: `${day.count > 0 ? Math.max(18, day.pct) : 8}%`,
-                      animationDelay: `${idx * 60}ms`,
-                    }}
-                  />
-                </div>
-                <span
-                  className={`text-[10px] font-bold leading-none ${
-                    isSelected || day.isToday ? "text-white" : "text-zinc-300"
-                  }`}
-                >
-                  {day.label}
-                </span>
-                <span
-                  className={`text-[8.5px] leading-none tracking-tight ${
-                    day.isToday
-                      ? "text-orange-400 font-bold"
-                      : "text-zinc-500"
-                  }`}
-                >
-                  {day.refDateCompact}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Detalhe dos agendamentos do dia da semana clicado */}
-        {selectedWeekdayData && (
-          <div className="pt-3 border-t border-zinc-800/80 space-y-2.5 animate-fade-in-up">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-orange-300">
-                {selectedWeekdayData.label} - {selectedWeekdayData.refDateCompact} ({selectedWeekdayData.fullLabel}) • {selectedWeekdayData.count}{" "}
-                {selectedWeekdayData.count === 1 ? "agendamento" : "agendamentos"}
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                Toque em uma barra para ver os horários agendados naquele dia.
               </p>
-              <button
-                type="button"
-                onClick={() => setSelectedWeekday(null)}
-                className="text-zinc-400 hover:text-white p-1 cursor-pointer"
-                aria-label="Fechar detalhes do dia"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            </div>
+            {(busiestDay || quietestOpenDay) && totalCuts > 0 && (
+              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                {busiestDay && (
+                  <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300">
+                    Pico: <strong className="text-white">{busiestDay.label}</strong> ({busiestDay.count})
+                  </span>
+                )}
+                {quietestOpenDay && quietestOpenDay.dayOfWeek !== busiestDay?.dayOfWeek && (
+                  <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400">
+                    Mais livre: <strong className="text-zinc-200">{quietestOpenDay.label}</strong> ({quietestOpenDay.count})
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5 items-end h-40 pt-2">
+            {weekdayStats.map((day, idx) => {
+              const isSelected = selectedWeekday === day.dayOfWeek;
+              return (
+                <button
+                  key={day.label}
+                  type="button"
+                  onClick={() =>
+                    setSelectedWeekday((curr) =>
+                      curr === day.dayOfWeek ? null : day.dayOfWeek
+                    )
+                  }
+                  className={`flex flex-col items-center gap-1 h-full justify-end rounded-xl px-0.5 py-1.5 transition cursor-pointer ${
+                    isSelected
+                      ? "bg-zinc-900 ring-1 ring-orange-500/70"
+                      : day.isToday
+                        ? "bg-zinc-900/50 ring-1 ring-zinc-800"
+                        : "hover:bg-zinc-900/60"
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-bold ${
+                      isSelected ? "text-orange-400" : "text-zinc-400"
+                    }`}
+                  >
+                    {day.count > 0 ? day.count : "0"}
+                  </span>
+                  <div className="w-full flex-1 flex items-end justify-center">
+                    <div
+                      className={`w-full max-w-[26px] rounded-t-md animate-bar-y transition ${
+                        day.count > 0
+                          ? isSelected
+                            ? "bg-orange-400"
+                            : "bg-orange-500/85"
+                          : "bg-zinc-800/70"
+                      }`}
+                      style={{
+                        height: `${day.count > 0 ? Math.max(16, day.pct) : 8}%`,
+                        animationDelay: `${idx * 45}ms`,
+                      }}
+                    />
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold leading-none ${
+                      isSelected || day.isToday ? "text-white" : "text-zinc-400"
+                    }`}
+                  >
+                    {day.label}
+                  </span>
+                  <span
+                    className={`text-[8.5px] leading-none tracking-tight ${
+                      day.isToday ? "text-orange-400 font-bold" : "text-zinc-600"
+                    }`}
+                  >
+                    {day.refDateCompact}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedWeekdayData && (
+            <div className="pt-3 border-t border-zinc-800/80 space-y-2.5 animate-fade-in-up">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-zinc-200">
+                  {selectedWeekdayData.fullLabel} ({selectedWeekdayData.refDateCompact}) •{" "}
+                  {selectedWeekdayData.count}{" "}
+                  {selectedWeekdayData.count === 1 ? "agendamento" : "agendamentos"}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSelectedWeekday(null)}
+                  className="text-zinc-400 hover:text-white p-1 cursor-pointer"
+                  aria-label="Fechar detalhes do dia"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {selectedWeekdayData.appointments.length === 0 ? (
+                <p className="text-xs text-zinc-500 bg-zinc-900/50 rounded-xl p-3 text-center">
+                  Nenhum agendamento registrado em {selectedWeekdayData.fullLabel} neste período.
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                  {selectedWeekdayData.appointments.map((appt) => {
+                    const savedCustomer = customersMap.get(appt.phone);
+                    return (
+                      <div
+                        key={appt.id}
+                        className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-white truncate">
+                            {savedCustomer?.name || appt.customerName}
+                          </p>
+                          <p className="text-[11px] text-zinc-500 truncate">
+                            {appt.serviceName} • {formatShortDateBR(appt.date)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                              appt.paid
+                                ? "bg-zinc-950 text-emerald-400 border border-zinc-800"
+                                : "bg-zinc-950 text-zinc-400 border border-zinc-800"
+                            }`}
+                          >
+                            {appt.paid ? "Pago" : "A pagar"}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-zinc-950 border border-zinc-800 text-zinc-200 font-semibold">
+                            {appt.startTime} – {appt.endTime}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        <div className="lg:col-span-5 space-y-4">
+          <section className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg uppercase tracking-wide text-white">
+                Serviços Mais Contratados
+              </h3>
+              <span className="text-[11px] text-zinc-500">
+                {topServices.length} tipo(s)
+              </span>
             </div>
 
-            {selectedWeekdayData.appointments.length === 0 ? (
-              <p className="text-xs text-zinc-500 bg-zinc-900/50 rounded-xl p-3 text-center">
-                Nenhum agendamento registrado em {selectedWeekdayData.fullLabel} neste período.
+            {topServices.length === 0 ? (
+              <p className="text-xs text-zinc-500 text-center py-5">
+                Nenhum atendimento confirmado neste período.
               </p>
             ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                {selectedWeekdayData.appointments.map((appt) => {
-                  const savedCustomer = customersMap.get(appt.phone);
+              <div className="space-y-2.5">
+                {topServices.slice(0, 6).map((s, idx) => {
+                  const widthPct = Math.max(
+                    8,
+                    Math.round((s.count / maxServiceCount) * 100)
+                  );
+                  const sharePct =
+                    totalCuts > 0 ? Math.round((s.count / totalCuts) * 100) : 0;
                   return (
-                    <div
-                      key={appt.id}
-                      className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-bold text-white truncate">
-                          {savedCustomer?.name || appt.customerName}
-                        </p>
-                        <p className="text-[11px] text-zinc-400 truncate">
-                          {appt.serviceName} • {formatShortDateBR(appt.date)}
-                        </p>
+                    <div key={s.name} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-medium text-zinc-200 truncate">
+                          {idx + 1}. {s.name}
+                        </span>
+                        <span className="text-zinc-400 shrink-0 text-[11px]">
+                          <strong className="text-white">{s.count}x</strong> ({sharePct}%) •{" "}
+                          {formatPriceBRL(s.revenueCents)}
+                        </span>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                            appt.paid
-                              ? "bg-emerald-500/15 text-emerald-300"
-                              : "bg-amber-500/15 text-amber-300"
-                          }`}
-                        >
-                          {appt.paid ? "Pago" : "A pagar"}
-                        </span>
-                        <span className="px-2.5 py-1 rounded-lg bg-orange-500/15 border border-orange-500/30 text-orange-300 font-bold">
-                          {appt.startTime} – {appt.endTime}
-                        </span>
+                      <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-orange-500 animate-bar-x"
+                          style={{
+                            width: `${widthPct}%`,
+                            animationDelay: `${idx * 60}ms`,
+                          }}
+                        />
                       </div>
                     </div>
                   );
                 })}
               </div>
             )}
-          </div>
-        )}
-      </section>
+          </section>
 
-      {/* Ranking Completo de Clientes Fiéis */}
-      <section
-        className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-3.5 animate-fade-in-up"
-        style={{ animationDelay: "360ms" }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Award className="w-4 h-4 text-amber-400" />
-            <h3 className="font-display text-lg uppercase tracking-wide text-white">
-              Ranking de Clientes Fiéis
-            </h3>
-          </div>
-          <span className="text-[11px] text-emerald-400 font-semibold">
-            Apenas cortes pagos
-          </span>
-        </div>
-
-        {loyalClients.length === 0 ? (
-          <p className="text-xs text-zinc-500 text-center py-6">
-            Nenhum corte pago registrado neste período ainda. Marque como &quot;Pago&quot; na aba Agenda para pontuar no ranking.
-          </p>
-        ) : (
-          <div className="space-y-2.5">
-            {loyalClients.slice(0, 15).map((client, idx) => {
-              const medal =
-                idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
-              return (
-                <div
-                  key={client.phone}
-                  className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-3 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-8 h-8 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-center text-sm font-bold text-orange-400 shrink-0">
-                      {medal}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-white truncate">
-                        {client.name}
-                      </p>
-                      <p className="text-[11px] text-zinc-400 truncate">
-                        {formatPhoneDisplay(client.phone)} • Último:{" "}
-                        {formatShortDateBR(client.lastDate)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="text-right shrink-0 space-y-1">
-                    <p className="text-sm font-extrabold text-orange-400">
-                      {client.cuts} {client.cuts === 1 ? "corte" : "cortes"}
-                    </p>
-                    <p className="text-[11px] text-zinc-400">
-                      {formatPriceBRL(client.totalSpentCents)}
-                    </p>
-                    {!client.isRegistered && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCustomerModal({
-                            phone: formatPhoneInput(client.phone),
-                            name: client.name,
-                            notes: "",
-                          })
-                        }
-                        className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 hover:underline cursor-pointer"
-                      >
-                        <UserPlus className="w-3 h-3" />
-                        Cadastrar
-                      </button>
-                    )}
-                  </div>
+          {paymentMethodStats.length > 0 && (
+            <section className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 sm:p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CreditCard className="w-4 h-4 text-zinc-400" />
+                  <h3 className="font-display text-lg uppercase tracking-wide text-white">
+                    Formas de Pagamento
+                  </h3>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Base de Clientes Cadastrados */}
-      <section
-        className="rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-4 sm:p-5 space-y-3.5 animate-fade-in-up"
-        style={{ animationDelay: "410ms" }}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-orange-400" />
-            <h3 className="font-display text-lg uppercase tracking-wide text-white">
-              Clientes Cadastrados ({customers.length})
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              setCustomerModal({ phone: "", name: "", notes: "" })
-            }
-            className="inline-flex items-center gap-1 rounded-lg bg-orange-500/15 border border-orange-500/40 px-2.5 py-1.5 text-[11px] font-bold text-orange-300 hover:bg-orange-500 hover:text-zinc-950 transition cursor-pointer"
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            Novo Cliente
-          </button>
-        </div>
-
-        <div className="relative">
-          <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Buscar cliente por nome ou telefone..."
-            value={customerSearch}
-            onChange={(e) => setCustomerSearch(e.target.value)}
-            className="w-full rounded-xl border border-zinc-800 bg-zinc-900 pl-9 pr-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-orange-500 focus:outline-none"
-          />
-        </div>
-
-        {filteredCustomersList.length === 0 ? (
-          <p className="text-xs text-zinc-500 text-center py-4">
-            Nenhum cliente encontrado na base.
-          </p>
-        ) : (
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {filteredCustomersList.map((c) => {
-              const totalLife = lifetimeCutsByPhone.get(c.phone) ?? 0;
-              return (
-                <div
-                  key={c.phone}
-                  onClick={() =>
-                    setCustomerModal({
-                      phone: formatPhoneInput(c.phone),
-                      name: c.name,
-                      notes: c.notes,
-                    })
-                  }
-                  className="rounded-xl border border-zinc-800/70 bg-zinc-900/50 px-3 py-2.5 flex items-center justify-between gap-2 hover:border-orange-500/40 transition cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-white truncate">
-                      {c.name}
-                    </p>
-                    <p className="text-[11px] text-zinc-400">
-                      {formatPhoneDisplay(c.phone)}
-                    </p>
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-zinc-950 border border-zinc-800 text-[11px] font-bold text-orange-400 shrink-0">
-                    {totalLife} {totalLife === 1 ? "corte" : "cortes"}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Cards de Produtos, Gastos & Lucro Final Real do Negócio */}
-      <div className="space-y-3 animate-fade-in-up">
-        <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-2xl border border-cyan-500/30 bg-zinc-950 p-4 space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">
-                Lucro Produtos
-              </span>
-              <ShoppingBag className="w-4 h-4 text-cyan-400 shrink-0" />
-            </div>
-            <p className="font-display text-2xl font-bold text-cyan-400">
-              {formatPriceBRL(inventoryMetrics.productNetProfitCents)}
-            </p>
-            <p className="text-[10px] text-zinc-400">
-              Venda: {formatPriceBRL(inventoryMetrics.productSaleGrossCents)} •{" "}
-              {inventoryMetrics.productUnitsSold} un.
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-red-500/30 bg-zinc-950 p-4 space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-red-400">
-                Gastos / Mantim.
-              </span>
-              <Receipt className="w-4 h-4 text-red-400 shrink-0" />
-            </div>
-            <p className="font-display text-2xl font-bold text-red-400">
-              -{formatPriceBRL(inventoryMetrics.expensesTotalCents)}
-            </p>
-            <p className="text-[10px] text-zinc-400">
-              {inventoryMetrics.expensesCount}{" "}
-              {inventoryMetrics.expensesCount === 1
-                ? "lançamento"
-                : "lançamentos"}
-            </p>
-          </div>
-        </div>
-
-        {(() => {
-          const finalBusinessNetCents =
-            netCollectedCents +
-            inventoryMetrics.productNetProfitCents -
-            inventoryMetrics.expensesTotalCents;
-          const isPositive = finalBusinessNetCents >= 0;
-          return (
-            <div
-              className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                isPositive
-                  ? "border-emerald-500/40 bg-gradient-to-r from-emerald-500/12 via-zinc-950 to-zinc-950"
-                  : "border-red-500/40 bg-gradient-to-r from-red-500/12 via-zinc-950 to-zinc-950"
-              }`}
-            >
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-                  <TrendingUp
-                    className={`w-3.5 h-3.5 ${
-                      isPositive ? "text-emerald-400" : "text-red-400"
-                    }`}
-                  />
-                  Resultado Final no Bolso ({periodLabel})
-                </p>
-                <p className="text-[11px] text-zinc-400 mt-0.5">
-                  Serviços ({formatPriceBRL(netCollectedCents)}) + Produtos (
-                  {formatPriceBRL(inventoryMetrics.productNetProfitCents)}) −
-                  Gastos ({formatPriceBRL(inventoryMetrics.expensesTotalCents)})
-                </p>
+                <span className="text-[11px] text-zinc-500">
+                  Top: <strong className="text-zinc-200">{paymentMethodStats[0].name}</strong>
+                </span>
               </div>
-              <p
-                className={`font-display text-3xl font-bold shrink-0 ${
-                  isPositive ? "text-emerald-400" : "text-red-400"
-                }`}
-              >
-                {isPositive ? "" : "-"}
-                {formatPriceBRL(Math.abs(finalBusinessNetCents))}
-              </p>
-            </div>
-          );
-        })()}
 
-        {inventoryMetrics.lowStockProducts.length > 0 && (
-          <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 flex items-start gap-2.5 text-xs">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <p className="font-bold text-amber-300 flex items-center gap-1.5">
-                <Package className="w-3.5 h-3.5" />
-                Estoque baixo ({inventoryMetrics.lowStockProducts.length}{" "}
-                {inventoryMetrics.lowStockProducts.length === 1
-                  ? "produto"
-                  : "produtos"}
-                )
-              </p>
-              <p className="text-[11px] text-amber-200/80 truncate mt-0.5">
-                {inventoryMetrics.lowStockProducts
-                  .map((p) => `${p.name} (${p.stockQty} un.)`)
-                  .join(" • ")}
-              </p>
-            </div>
-          </div>
-        )}
+              <div className="space-y-2.5">
+                {paymentMethodStats.map((pm, idx) => {
+                  const maxPm = paymentMethodStats[0].count || 1;
+                  const widthPct = Math.max(10, Math.round((pm.count / maxPm) * 100));
+                  const sharePct = Math.round((pm.count / paidInPeriod.length) * 100);
+                  return (
+                    <div key={pm.name} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-medium text-zinc-200 truncate">
+                          {pm.name}
+                        </span>
+                        <span className="text-zinc-400 shrink-0 text-[11px]">
+                          <strong className="text-white">{pm.count}x</strong> ({sharePct}%) •{" "}
+                          {formatPriceBRL(pm.netCents)}
+                          {pm.feeCents > 0 && (
+                            <span className="text-rose-400/90">
+                              {" "}(-{formatPriceBRL(pm.feeCents)})
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-zinc-400 animate-bar-x"
+                          style={{
+                            width: `${widthPct}%`,
+                            animationDelay: `${idx * 60}ms`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
       </div>
 
       {/* Relatório completo por Barbeiro */}
@@ -1542,68 +1164,6 @@ export function AdminDashboardTab({
         customersMap={customersMap}
         periodLabel={periodLabel}
       />
-
-      {/* Modal Cadastrar / Editar Cliente */}
-      {customerModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4">
-          <form
-            onSubmit={handleSaveCustomer}
-            className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-zinc-800 bg-zinc-950 p-5 space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg uppercase text-white">
-                Cadastrar / Editar Cliente
-              </h3>
-              <button
-                type="button"
-                onClick={() => setCustomerModal(null)}
-                className="text-zinc-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <input
-              type="tel"
-              required
-              placeholder="Telefone com DDD *"
-              value={customerModal.phone}
-              onChange={(e) =>
-                setCustomerModal({
-                  ...customerModal,
-                  phone: formatPhoneInput(e.target.value),
-                })
-              }
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
-            />
-            <input
-              type="text"
-              required
-              placeholder="Nome completo do cliente *"
-              value={customerModal.name}
-              onChange={(e) =>
-                setCustomerModal({ ...customerModal, name: e.target.value })
-              }
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
-            />
-            <input
-              type="text"
-              placeholder="Observação / preferência de corte (opcional)"
-              value={customerModal.notes}
-              onChange={(e) =>
-                setCustomerModal({ ...customerModal, notes: e.target.value })
-              }
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-sm text-white"
-            />
-            <button
-              type="submit"
-              disabled={savingCustomer}
-              className="w-full rounded-xl bg-orange-500 py-3 text-sm font-bold text-zinc-950 cursor-pointer"
-            >
-              {savingCustomer ? "Salvando..." : "Salvar Cliente"}
-            </button>
-          </form>
-        </div>
-      )}
     </div>
   );
 }

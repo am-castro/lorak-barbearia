@@ -446,8 +446,8 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
         </div>
       ) : subTab === "products" ? (
         <div className="space-y-4 animate-fade-in-up">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-3.5">
               <p className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
                 Em Estoque
               </p>
@@ -456,7 +456,7 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
                 <span className="text-xs font-sans text-zinc-500">un.</span>
               </p>
             </div>
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-3">
+            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-3.5">
               <p className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
                 Custo Estoque
               </p>
@@ -464,26 +464,20 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
                 {formatPriceBRL(stockSummary.totalCostValueCents)}
               </p>
             </div>
-            <div className="rounded-2xl border border-emerald-500/30 bg-zinc-950 p-3">
-              <p className="text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">
+            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-3.5">
+              <p className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
                 Potencial Venda
               </p>
               <p className="font-display text-xl text-emerald-400 mt-0.5">
                 {formatPriceBRL(stockSummary.totalPotentialSaleCents)}
               </p>
             </div>
-            <div
-              className={`rounded-2xl border p-3 ${
-                stockSummary.lowStockCount > 0
-                  ? "border-amber-500/40 bg-amber-500/10"
-                  : "border-zinc-800 bg-zinc-950"
-              }`}
-            >
-              <p className="text-[10px] uppercase tracking-wider text-amber-400 font-semibold flex items-center gap-1">
-                <AlertTriangle className="w-3 h-3" />
+            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-3.5">
+              <p className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold flex items-center gap-1">
+                <AlertTriangle className={`w-3 h-3 ${stockSummary.lowStockCount > 0 ? "text-amber-400" : "text-zinc-500"}`} />
                 Estoque Baixo
               </p>
-              <p className="font-display text-2xl text-amber-400 mt-0.5">
+              <p className={`font-display text-2xl mt-0.5 ${stockSummary.lowStockCount > 0 ? "text-amber-400" : "text-white"}`}>
                 {stockSummary.lowStockCount}
               </p>
             </div>
@@ -519,7 +513,7 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {products.map((p) => {
                 const unitProfit = p.saleCents - p.costCents;
                 const marginPct =
@@ -532,10 +526,8 @@ export function AdminInventoryTab({ getAuthHeaders }: AdminInventoryTabProps) {
                     key={p.id}
                     className={`rounded-2xl border bg-zinc-950 p-4 space-y-3 transition ${
                       !p.active
-                        ? "border-zinc-800/60 opacity-70"
-                        : isLow
-                          ? "border-amber-500/45"
-                          : "border-zinc-800"
+                        ? "border-zinc-800/60 opacity-65"
+                        : "border-zinc-800/80 hover:border-zinc-700"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">

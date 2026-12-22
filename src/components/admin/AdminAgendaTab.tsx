@@ -1180,7 +1180,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
               onClick={() => setOriginFilter(val)}
               className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
                 originFilter === val
-                  ? "bg-violet-500 text-zinc-950 border-violet-500"
+                  ? "bg-orange-500 text-zinc-950 border-orange-500"
                   : "bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white"
               }`}
             >
@@ -1256,6 +1256,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         </div>
       ) : (
         <div className="space-y-3">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
           {paginated.map((appt) => {
             const isConfirmed = appt.status === "confirmed";
             const waDigits = appt.phone.replace(/\D/g, "");
@@ -1274,35 +1275,35 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
             return (
               <div
                 key={appt.id}
-                className={`rounded-2xl border bg-zinc-950/90 p-4 space-y-3 ${
+                className={`rounded-2xl border bg-zinc-950 p-4 space-y-3 transition ${
                   isConfirmed
-                    ? "border-zinc-800"
-                    : "border-red-500/30 opacity-75"
+                    ? "border-zinc-800/80 hover:border-zinc-700"
+                    : "border-zinc-800/60 opacity-65"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        className={`inline-flex px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase border ${
                           isConfirmed
-                            ? "bg-emerald-500/15 text-emerald-400"
-                            : "bg-red-500/15 text-red-300"
+                            ? "bg-zinc-900 text-zinc-300 border-zinc-800"
+                            : "bg-zinc-900 text-rose-400 border-zinc-800"
                         }`}
                       >
                         {isConfirmed ? "Confirmado" : "Cancelado"}
                       </span>
                       {appt.origin === "walkin" && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-violet-500/20 text-violet-300 border border-violet-500/35">
-                          Sem Agendamento
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase bg-zinc-900 text-zinc-400 border border-zinc-800">
+                          Avulso
                         </span>
                       )}
                       {isConfirmed && (
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase border ${
                             appt.paid
-                              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35"
-                              : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                              ? "bg-zinc-900 text-emerald-400 border-zinc-800"
+                              : "bg-zinc-900 text-zinc-400 border-zinc-800"
                           }`}
                         >
                           <DollarSign className="w-3 h-3" />
@@ -1478,6 +1479,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
               </div>
             );
           })}
+          </div>
 
           <PaginationBar
             totalItems={filtered.length}

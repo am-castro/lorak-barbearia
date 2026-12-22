@@ -349,7 +349,7 @@ export function AdminBarberReportsSection({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {reports.map((r, idx) => {
           const isOpen = activeReport?.barberKey === r.barberKey;
           return (
@@ -362,8 +362,8 @@ export function AdminBarberReportsSection({
               }
               className={`rounded-2xl border p-4 space-y-3 transition cursor-pointer ${
                 isOpen
-                  ? "border-orange-500 bg-orange-500/10"
-                  : "border-zinc-800 bg-zinc-900/50 hover:border-orange-500/50"
+                  ? "border-orange-500 bg-zinc-900/90"
+                  : "border-zinc-800/80 bg-zinc-900/40 hover:border-zinc-700"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -400,7 +400,7 @@ export function AdminBarberReportsSection({
 
               <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-orange-500 to-emerald-400 animate-bar-x"
+                  className="h-full rounded-full bg-orange-500 animate-bar-x"
                   style={{ width: `${Math.max(4, r.revenueSharePct)}%` }}
                 />
               </div>

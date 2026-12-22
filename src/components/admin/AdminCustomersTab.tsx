@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Award,
   Cake,
   Calendar,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Gift,
   List,
   Loader2,
   MessageCircle,
@@ -291,6 +293,18 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
     return filtered.slice(start, start + pageSize);
   }, [filtered, page, pageSize]);
 
+  const topLoyalClients = useMemo(
+    () =>
+      [...unifiedClients]
+        .filter((c) => c.totalCuts > 0)
+        .sort((a, b) => {
+          if (b.totalCuts !== a.totalCuts) return b.totalCuts - a.totalCuts;
+          return b.totalSpentCents - a.totalSpentCents;
+        })
+        .slice(0, 5),
+    [unifiedClients]
+  );
+
   const todayBirthdayClients = useMemo(
     () => unifiedClients.filter((c) => isBirthdayToday(c.birthDate, todayIso)),
     [unifiedClients, todayIso]
@@ -413,31 +427,29 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
     <div className="space-y-4">
       {/* Alerta de Aniversariantes de Hoje */}
       {todayBirthdayClients.length > 0 && (
-        <section className="rounded-2xl border border-pink-500/40 bg-gradient-to-br from-pink-500/15 via-zinc-950 to-zinc-950 p-4 space-y-2.5 animate-fade-in-up">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5">
-              <Cake className="w-5 h-5 text-pink-400 shrink-0 mt-0.5" />
-              <div>
-                <h2 className="text-sm font-bold text-white">
-                  Aniversariante(s) de Hoje ({todayBirthdayClients.length})
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  Envie uma mensagem automática de parabéns no WhatsApp!
-                </p>
-              </div>
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-2.5 animate-fade-in-up">
+          <div className="flex items-center gap-2.5">
+            <Cake className="w-4 h-4 text-orange-400 shrink-0" />
+            <div>
+              <h2 className="text-sm font-bold text-white">
+                Aniversariante(s) de Hoje ({todayBirthdayClients.length})
+              </h2>
+              <p className="text-xs text-zinc-500">
+                Envie uma mensagem automática de parabéns no WhatsApp.
+              </p>
             </div>
           </div>
-          <div className="space-y-1.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {todayBirthdayClients.map((c) => (
               <div
                 key={c.phone}
-                className="rounded-xl border border-pink-500/25 bg-zinc-950/80 px-3 py-2 flex items-center justify-between gap-2"
+                className="rounded-xl border border-zinc-800/80 bg-zinc-900/60 px-3 py-2 flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-white truncate">
-                    🎂 {c.name}
+                  <p className="text-xs font-semibold text-white truncate">
+                    {c.name}
                   </p>
-                  <p className="text-[11px] text-pink-300">
+                  <p className="text-[11px] text-zinc-400">
                     {formatPhoneDisplay(c.phone)} • {c.totalCuts}{" "}
                     {c.totalCuts === 1 ? "corte" : "cortes"}
                   </p>
@@ -446,7 +458,7 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
                   href={buildBirthdayWaUrl(c)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 shrink-0 hover:brightness-110 transition"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-400 hover:border-emerald-500/50 shrink-0 transition"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                   Parabéns
@@ -457,78 +469,137 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
         </section>
       )}
 
-      {/* Alerta de Clientes Inativos (verde compacto quando todos estão ativos) */}
-      {inactiveClients.length === 0 ? (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-emerald-300 animate-fade-in-up">
-          <span className="inline-flex items-center gap-2 font-semibold">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            Todos os clientes estão ativos
-          </span>
-          <span className="text-[11px] text-emerald-400/80 shrink-0">
-            Alerta: {inactiveMonths} {inactiveMonths === 1 ? "mês" : "meses"}
-          </span>
-        </div>
-      ) : (
-        <section className="rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-500/12 via-zinc-950 to-zinc-950 p-4 space-y-3 animate-fade-in-up">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-              <div>
-                <h2 className="text-sm font-bold text-white">
-                  Alerta de Clientes Inativos
+      {/* Resumo compacto: Clientes Mais Frequentes + Status de Inativos */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        {topLoyalClients.length > 0 && (
+          <section className="lg:col-span-6 rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-2.5 animate-fade-in-up">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Award className="w-4 h-4 text-orange-400 shrink-0" />
+                <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
+                  Clientes Mais Frequentes
                 </h2>
-                <p className="text-xs text-zinc-400">
-                  {inactiveClients.length} cliente(s) não corta(m) há{" "}
-                  {inactiveMonths} {inactiveMonths === 1 ? "mês" : "meses"} ou
-                  mais.{" "}
-                  <span className="text-zinc-500">
-                    (Tempo ajustável em Config → Ajustes)
-                  </span>
-                </p>
               </div>
+              <span className="text-[11px] text-zinc-500">Top {topLoyalClients.length}</span>
             </div>
-          </div>
+            <div className="space-y-1.5">
+              {topLoyalClients.slice(0, 3).map((c, idx) => {
+                const loyalMsg = renderMessageTemplate(templates.loyalClient, {
+                  clientName: c.name,
+                  clientPhone: formatPhoneDisplay(c.phone),
+                  clientCuts: c.totalCuts,
+                  clientLastVisit: c.lastVisitDate
+                    ? formatDateBRShort(c.lastVisitDate)
+                    : undefined,
+                });
+                return (
+                  <div
+                    key={c.phone}
+                    className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-6 h-6 rounded-md bg-zinc-950 border border-zinc-800 text-[11px] font-bold text-orange-400 flex items-center justify-center shrink-0">
+                        #{idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-white truncate">
+                          {c.name}
+                        </p>
+                        <p className="text-[11px] text-zinc-500">
+                          {c.totalCuts} {c.totalCuts === 1 ? "corte" : "cortes"} •{" "}
+                          {formatPriceBRL(c.totalSpentCents)}
+                        </p>
+                      </div>
+                    </div>
+                    {idx === 0 && (
+                      <a
+                        href={`https://wa.me/55${c.phone}?text=${encodeURIComponent(loyalMsg)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-orange-500/50 hover:text-orange-400 transition shrink-0"
+                        title="Parabenizar cliente mais fiel no WhatsApp"
+                      >
+                        <Gift className="w-3 h-3 text-orange-400" />
+                        Fidelidade
+                      </a>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
-          <div className="space-y-2 pt-1 max-h-56 overflow-y-auto pr-1">
-            {inactiveClients.slice(0, 8).map((c) => {
-              const waMsg = renderMessageTemplate(templates.inactiveClient, {
-                clientName: c.name,
-                clientPhone: formatPhoneDisplay(c.phone),
-                clientCuts: c.totalCuts,
-                clientDaysAway: c.daysSinceLastVisit,
-                clientLastVisit: c.lastVisitDate
-                  ? formatDateBRShort(c.lastVisitDate)
-                  : undefined,
-              });
-              return (
-                <div
-                  key={c.phone}
-                  className="rounded-xl border border-amber-500/25 bg-zinc-950/80 px-3 py-2 flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-white truncate">
-                      {c.name}
-                    </p>
-                    <p className="text-[11px] text-amber-300">
-                      Há {c.daysSinceLastVisit} dias sem cortar •{" "}
-                      {c.totalCuts} {c.totalCuts === 1 ? "corte" : "cortes"}
+        <div className={topLoyalClients.length > 0 ? "lg:col-span-6" : "lg:col-span-12"}>
+          {inactiveClients.length === 0 ? (
+            <div className="h-full rounded-2xl border border-zinc-800 bg-zinc-950 px-4 py-3.5 flex items-center justify-between gap-2 text-xs text-zinc-300 animate-fade-in-up">
+              <span className="inline-flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                Todos os clientes estão ativos
+              </span>
+              <span className="text-[11px] text-zinc-500 shrink-0">
+                Alerta: {inactiveMonths} {inactiveMonths === 1 ? "mês" : "meses"}
+              </span>
+            </div>
+          ) : (
+            <section className="h-full rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-2.5 animate-fade-in-up">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
+                      Clientes Inativos ({inactiveClients.length})
+                    </h2>
+                    <p className="text-[11px] text-zinc-500">
+                      Sem cortar há {inactiveMonths}{" "}
+                      {inactiveMonths === 1 ? "mês" : "meses"} ou mais.
                     </p>
                   </div>
-                  <a
-                    href={`https://wa.me/55${c.phone}?text=${encodeURIComponent(waMsg)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 shrink-0 hover:brightness-110 transition"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    Chamar
-                  </a>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
+              </div>
+
+              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                {inactiveClients.slice(0, 6).map((c) => {
+                  const waMsg = renderMessageTemplate(templates.inactiveClient, {
+                    clientName: c.name,
+                    clientPhone: formatPhoneDisplay(c.phone),
+                    clientCuts: c.totalCuts,
+                    clientDaysAway: c.daysSinceLastVisit,
+                    clientLastVisit: c.lastVisitDate
+                      ? formatDateBRShort(c.lastVisitDate)
+                      : undefined,
+                  });
+                  return (
+                    <div
+                      key={c.phone}
+                      className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-white truncate">
+                          {c.name}
+                        </p>
+                        <p className="text-[11px] text-zinc-400">
+                          Há {c.daysSinceLastVisit} dias •{" "}
+                          {c.totalCuts} {c.totalCuts === 1 ? "corte" : "cortes"}
+                        </p>
+                      </div>
+                      <a
+                        href={`https://wa.me/55${c.phone}?text=${encodeURIComponent(waMsg)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-emerald-400 hover:border-emerald-500/50 shrink-0 transition"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Chamar
+                      </a>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
 
       {/* Ações + Busca */}
       <div className="flex flex-wrap items-center gap-2">
@@ -555,8 +626,8 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
           }
           className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
             viewMode === "birthdays"
-              ? "border-pink-500/60 bg-pink-500/20 text-pink-200"
-              : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-pink-500/50 hover:text-pink-300"
+              ? "border-orange-500 bg-orange-500/15 text-orange-400"
+              : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:text-white"
           }`}
         >
           {viewMode === "birthdays" ? (
@@ -566,7 +637,7 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
             </>
           ) : (
             <>
-              <Cake className="w-3.5 h-3.5 text-pink-400" />
+              <Cake className="w-3.5 h-3.5 text-orange-400" />
               Aniversários
             </>
           )}
@@ -582,15 +653,15 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
       </div>
 
       {viewMode === "birthdays" ? (
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-950/90 p-4 space-y-4 animate-fade-in-up">
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 sm:p-5 space-y-4 animate-fade-in-up">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Cake className="w-5 h-5 text-pink-400" />
+              <Cake className="w-4 h-4 text-orange-400" />
               <div>
                 <h3 className="text-sm font-bold text-white">
                   Calendário de Aniversários
                 </h3>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-zinc-500">
                   {monthBirthdayClients.length} aniversariante(s) em{" "}
                   {MONTH_NAMES_PT[calMonth]}
                 </p>
@@ -626,159 +697,161 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
             </div>
           </div>
 
-          {/* Cabeçalho dias da semana */}
-          <div className="grid grid-cols-7 gap-1 text-center">
-            {WEEKDAY_SHORT_PT.map((w) => (
-              <div
-                key={w}
-                className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 py-1"
-              >
-                {w}
-              </div>
-            ))}
-          </div>
-
-          {/* Grade mensal */}
-          <div className="grid grid-cols-7 gap-1">
-            {calendarCells.map((day, idx) => {
-              if (day === null) {
-                return <div key={`empty-${idx}`} className="h-12 sm:h-14" />;
-              }
-              const list = monthBirthdaysByDay.get(day) ?? [];
-              const hasBday = list.length > 0;
-              const isTodayCell =
-                calYear === Number(todayIso.slice(0, 4)) &&
-                calMonth === Number(todayIso.slice(5, 7)) - 1 &&
-                day === Number(todayIso.slice(8, 10));
-              const isSelected = selectedCalDay === day;
-
-              return (
-                <button
-                  key={day}
-                  type="button"
-                  onClick={() => setSelectedCalDay(day)}
-                  className={`h-12 sm:h-14 rounded-xl border p-1 flex flex-col items-center justify-between transition cursor-pointer ${
-                    isSelected
-                      ? "border-pink-500 bg-pink-500/20 text-white"
-                      : hasBday
-                        ? "border-pink-500/40 bg-pink-500/10 text-pink-200 hover:bg-pink-500/20"
-                        : isTodayCell
-                          ? "border-orange-500/60 bg-orange-500/10 text-orange-300"
-                          : "border-zinc-800/80 bg-zinc-900/50 text-zinc-400 hover:border-zinc-700"
-                  }`}
-                >
-                  <span className="text-[11px] font-bold leading-none">
-                    {day}
-                  </span>
-                  {hasBday ? (
-                    <span className="inline-flex items-center gap-0.5 rounded-full bg-pink-500/25 px-1.5 py-0.5 text-[9px] font-bold text-pink-200">
-                      🎂 {list.length}
-                    </span>
-                  ) : isTodayCell ? (
-                    <span className="text-[9px] font-bold text-orange-400">
-                      Hoje
-                    </span>
-                  ) : (
-                    <span className="h-3" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Selecionado no dia */}
-          {selectedCalDay !== null && selectedDayBirthdays.length > 0 && (
-            <div className="rounded-xl border border-pink-500/35 bg-pink-500/10 p-3 space-y-2">
-              <p className="text-xs font-bold text-pink-200">
-                🎂 Dia {String(selectedCalDay).padStart(2, "0")}/
-                {String(calMonth + 1).padStart(2, "0")} (
-                {selectedDayBirthdays.length})
-              </p>
-              <div className="space-y-1.5">
-                {selectedDayBirthdays.map((c) => (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7 space-y-1.5">
+              <div className="grid grid-cols-7 gap-1 text-center">
+                {WEEKDAY_SHORT_PT.map((w) => (
                   <div
-                    key={c.phone}
-                    className="rounded-lg border border-pink-500/25 bg-zinc-950/80 px-3 py-2 flex items-center justify-between gap-2"
+                    key={w}
+                    className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 py-1"
                   >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">
-                        {c.name}
-                      </p>
-                      <p className="text-[11px] text-zinc-400">
-                        {formatPhoneDisplay(c.phone)}
-                      </p>
-                    </div>
-                    <a
-                      href={buildBirthdayWaUrl(c)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 shrink-0 hover:brightness-110 transition"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      Parabéns
-                    </a>
+                    {w}
                   </div>
                 ))}
               </div>
-            </div>
-          )}
 
-          {/* Lista completa do mês */}
-          <div className="space-y-2 pt-2 border-t border-zinc-800/80">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-              Todos de {MONTH_NAMES_PT[calMonth]} ({monthBirthdayClients.length})
-            </p>
-            {monthBirthdayClients.length === 0 ? (
-              <p className="text-xs text-zinc-500">
-                Nenhum cliente com aniversário cadastrado em{" "}
-                {MONTH_NAMES_PT[calMonth]}. Edite um cliente para informar a
-                data de aniversário.
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {monthBirthdayClients.map(({ day, client: c }) => {
-                  const isToday = isBirthdayToday(c.birthDate, todayIso);
+              <div className="grid grid-cols-7 gap-1">
+                {calendarCells.map((day, idx) => {
+                  if (day === null) {
+                    return <div key={`empty-${idx}`} className="h-12 sm:h-14" />;
+                  }
+                  const list = monthBirthdaysByDay.get(day) ?? [];
+                  const hasBday = list.length > 0;
+                  const isTodayCell =
+                    calYear === Number(todayIso.slice(0, 4)) &&
+                    calMonth === Number(todayIso.slice(5, 7)) - 1 &&
+                    day === Number(todayIso.slice(8, 10));
+                  const isSelected = selectedCalDay === day;
+
                   return (
-                    <div
-                      key={`${day}-${c.phone}`}
-                      className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
-                        isToday
-                          ? "border-pink-500/45 bg-pink-500/15"
-                          : "border-zinc-800 bg-zinc-900/60"
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => setSelectedCalDay(day)}
+                      className={`h-12 sm:h-14 rounded-xl border p-1 flex flex-col items-center justify-between transition cursor-pointer ${
+                        isSelected
+                          ? "border-orange-500 bg-orange-500/15 text-white"
+                          : hasBday
+                            ? "border-orange-500/40 bg-zinc-900 text-zinc-100 hover:border-orange-500/70"
+                            : isTodayCell
+                              ? "border-zinc-600 bg-zinc-900 text-white"
+                              : "border-zinc-800/70 bg-zinc-900/40 text-zinc-500 hover:border-zinc-700"
                       }`}
                     >
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">
-                          <span className="text-pink-400 mr-1.5">
-                            {String(day).padStart(2, "0")}/
-                            {String(calMonth + 1).padStart(2, "0")}
-                          </span>
-                          {c.name}
-                          {isToday && (
-                            <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-pink-500 text-zinc-950 text-[9px] font-extrabold">
-                              HOJE
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-[11px] text-zinc-400">
-                          {formatPhoneDisplay(c.phone)} • {c.totalCuts}{" "}
-                          {c.totalCuts === 1 ? "corte" : "cortes"}
-                        </p>
-                      </div>
-                      <a
-                        href={buildBirthdayWaUrl(c)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 shrink-0 hover:brightness-110 transition"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        Parabéns
-                      </a>
-                    </div>
+                      <span className="text-[11px] font-bold leading-none">
+                        {day}
+                      </span>
+                      {hasBday ? (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-orange-500/20 px-1.5 py-0.5 text-[9px] font-bold text-orange-300">
+                          🎂 {list.length}
+                        </span>
+                      ) : isTodayCell ? (
+                        <span className="text-[9px] font-semibold text-zinc-400">
+                          Hoje
+                        </span>
+                      ) : (
+                        <span className="h-3" />
+                      )}
+                    </button>
                   );
                 })}
               </div>
-            )}
+            </div>
+
+            <div className="lg:col-span-5 space-y-3">
+              {selectedCalDay !== null && selectedDayBirthdays.length > 0 && (
+                <div className="rounded-xl border border-orange-500/35 bg-zinc-900/70 p-3 space-y-2">
+                  <p className="text-xs font-bold text-orange-400">
+                    Dia {String(selectedCalDay).padStart(2, "0")}/
+                    {String(calMonth + 1).padStart(2, "0")} (
+                    {selectedDayBirthdays.length})
+                  </p>
+                  <div className="space-y-1.5">
+                    {selectedDayBirthdays.map((c) => (
+                      <div
+                        key={c.phone}
+                        className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-white truncate">
+                            {c.name}
+                          </p>
+                          <p className="text-[11px] text-zinc-500">
+                            {formatPhoneDisplay(c.phone)}
+                          </p>
+                        </div>
+                        <a
+                          href={buildBirthdayWaUrl(c)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-emerald-400 hover:border-emerald-500/50 shrink-0 transition"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          Parabéns
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                  Todos de {MONTH_NAMES_PT[calMonth]} ({monthBirthdayClients.length})
+                </p>
+                {monthBirthdayClients.length === 0 ? (
+                  <p className="text-xs text-zinc-500 rounded-xl border border-dashed border-zinc-800 p-4">
+                    Nenhum cliente com aniversário cadastrado em{" "}
+                    {MONTH_NAMES_PT[calMonth]}. Edite um cliente para informar a
+                    data de aniversário.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+                    {monthBirthdayClients.map(({ day, client: c }) => {
+                      const isToday = isBirthdayToday(c.birthDate, todayIso);
+                      return (
+                        <div
+                          key={`${day}-${c.phone}`}
+                          className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                            isToday
+                              ? "border-orange-500/45 bg-zinc-900"
+                              : "border-zinc-800 bg-zinc-900/40"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">
+                              <span className="text-orange-400 mr-1.5">
+                                {String(day).padStart(2, "0")}/
+                                {String(calMonth + 1).padStart(2, "0")}
+                              </span>
+                              {c.name}
+                              {isToday && (
+                                <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-orange-500 text-zinc-950 text-[9px] font-extrabold">
+                                  HOJE
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-zinc-500">
+                              {formatPhoneDisplay(c.phone)} • {c.totalCuts}{" "}
+                              {c.totalCuts === 1 ? "corte" : "cortes"}
+                            </p>
+                          </div>
+                          <a
+                            href={buildBirthdayWaUrl(c)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-emerald-400 hover:border-emerald-500/50 shrink-0 transition"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            Parabéns
+                          </a>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </section>
       ) : (
@@ -830,7 +903,8 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
           <p>Nenhum cliente encontrado neste filtro.</p>
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {paginated.map((c) => {
             const isExpanded = expandedPhone === c.phone;
             const isInactive =
@@ -840,9 +914,7 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
             return (
               <div
                 key={c.phone}
-                className={`rounded-2xl border bg-zinc-950/90 p-3.5 space-y-2.5 transition ${
-                  isInactive ? "border-amber-500/35" : "border-zinc-800"
-                }`}
+                className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-3.5 space-y-2.5 transition hover:border-zinc-700"
               >
                 <div className="flex items-start justify-between gap-2">
                   <button
@@ -857,17 +929,17 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
                         {c.name}
                       </span>
                       {isBirthdayToday(c.birthDate, todayIso) ? (
-                        <span className="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 border border-pink-500/40 text-[10px] font-bold">
-                          🎂 Aniversário hoje!
+                        <span className="px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-300 border border-orange-500/30 text-[10px] font-semibold">
+                          🎂 Hoje
                         </span>
                       ) : formatBirthDayMonth(c.birthDate) ? (
-                        <span className="px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-300 text-[10px] font-semibold">
+                        <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-[10px] font-medium">
                           🎂 {formatBirthDayMonth(c.birthDate)}
                         </span>
                       ) : null}
                       {isInactive && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-bold">
-                          Sumido ({c.daysSinceLastVisit}d)
+                        <span className="px-2 py-0.5 rounded-full bg-zinc-900 border border-amber-500/30 text-amber-400 text-[10px] font-semibold">
+                          Inativo ({c.daysSinceLastVisit}d)
                         </span>
                       )}
                       {!c.isRegistered && (
@@ -995,6 +1067,7 @@ export function AdminCustomersTab({ getAuthHeaders }: AdminCustomersTabProps) {
               </div>
             );
           })}
+          </div>
 
           <PaginationBar
             totalItems={filtered.length}

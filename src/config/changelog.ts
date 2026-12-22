@@ -12,9 +12,28 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.14.0";
+export const APP_VERSION = "1.15.0";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.15.0",
+    date: "22/12/2026",
+    title: "Novo Design Minimalista, Dashboard Enxuto e Layout Widescreen",
+    items: [
+      {
+        type: "improvement",
+        text: "Paleta visual refinada em todo o painel: superfícies neutras em tons escuros com um único destaque principal, eliminando excesso de cores competindo na tela.",
+      },
+      {
+        type: "improvement",
+        text: "Dashboard focado apenas nos indicadores executivos essenciais (Líquido, Previsto, Atendimentos, Resultado no Bolso, Movimento e Serviços). O destaque de Clientes Mais Frequentes foi movido para a aba Clientes.",
+      },
+      {
+        type: "feature",
+        text: "Novo layout otimizado para telas maiores (desktop/widescreen): barra lateral fixa de navegação, área de conteúdo ampliada e grades multi-coluna em Painel, Agenda, Clientes, Estoque e Financeiro.",
+      },
+    ],
+  },
   {
     version: "1.14.0",
     date: "22/12/2026",

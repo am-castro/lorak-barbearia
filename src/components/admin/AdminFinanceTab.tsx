@@ -253,28 +253,28 @@ export function AdminFinanceTab({ getAuthHeaders }: AdminFinanceTabProps) {
       )}
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl border border-red-500/30 bg-zinc-950 p-3.5">
-          <p className="text-[10px] uppercase tracking-wider text-red-400 font-bold flex items-center gap-1">
-            <ArrowDownCircle className="w-3.5 h-3.5" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4">
+          <p className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold flex items-center gap-1.5">
+            <ArrowDownCircle className="w-3.5 h-3.5 text-rose-400" />
             Gastos no Mês
           </p>
-          <p className="font-display text-2xl text-white mt-0.5">
+          <p className="font-display text-2xl sm:text-3xl text-white mt-1">
             {formatPriceBRL(monthTotalCents)}
           </p>
-          <p className="text-[10px] text-zinc-500">
+          <p className="text-[11px] text-zinc-500 mt-0.5">
             {monthExpenses.length} lançamento(s)
           </p>
         </div>
-        <div className="rounded-2xl border border-amber-500/30 bg-zinc-950 p-3.5">
-          <p className="text-[10px] uppercase tracking-wider text-amber-400 font-bold flex items-center gap-1">
-            <Repeat className="w-3.5 h-3.5" />
+        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4">
+          <p className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold flex items-center gap-1.5">
+            <Repeat className="w-3.5 h-3.5 text-orange-400" />
             Fixos Mensais
           </p>
-          <p className="font-display text-2xl text-amber-300 mt-0.5">
+          <p className="font-display text-2xl sm:text-3xl text-white mt-1">
             {formatPriceBRL(recurringMonthlyTotalCents)}
           </p>
-          <p className="text-[10px] text-zinc-500">
+          <p className="text-[11px] text-zinc-500 mt-0.5">
             {recurringExpenses.length} recorrente(s) ativo(s)
           </p>
         </div>
@@ -299,12 +299,12 @@ export function AdminFinanceTab({ getAuthHeaders }: AdminFinanceTabProps) {
 
       {/* Gastos Recorrentes cadastrados */}
       {recurringExpenses.length > 0 && (
-        <section className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.05] p-4 space-y-2.5">
-          <p className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-            <Repeat className="w-3.5 h-3.5" />
+        <section className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-4 space-y-2.5">
+          <p className="text-xs font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
+            <Repeat className="w-3.5 h-3.5 text-orange-400" />
             Gastos Recorrentes (Lembrete Automático)
           </p>
-          <div className="space-y-2">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
             {recurringExpenses.map((exp) => (
               <div
                 key={exp.id}
@@ -366,11 +366,11 @@ export function AdminFinanceTab({ getAuthHeaders }: AdminFinanceTabProps) {
           </p>
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {monthExpenses.map((exp) => (
             <div
               key={exp.id}
-              className="rounded-2xl border border-zinc-800 bg-zinc-950 p-3.5 flex items-start justify-between gap-3"
+              className="rounded-2xl border border-zinc-800/80 bg-zinc-950 p-3.5 flex items-start justify-between gap-3 hover:border-zinc-700 transition"
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
