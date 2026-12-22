@@ -12,9 +12,20 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.12.1";
+export const APP_VERSION = "1.13.0";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.13.0",
+    date: "22/12/2026",
+    title: "Total de Gorjetas no Período no Dashboard",
+    items: [
+      {
+        type: "feature",
+        text: "O card Líquido (Pago) do Painel agora exibe separadamente o total de Gorjetas recebidas no período selecionado (e a quantidade de atendimentos com gorjeta).",
+      },
+    ],
+  },
   {
     version: "1.12.1",
     date: "22/12/2026",

@@ -322,6 +322,14 @@ export function AdminDashboardTab({
       }, 0),
     [paidInPeriod]
   );
+  const totalTipsCents = useMemo(
+    () => paidInPeriod.reduce((sum, a) => sum + (a.tipCents || 0), 0),
+    [paidInPeriod]
+  );
+  const tippedCount = useMemo(
+    () => paidInPeriod.filter((a) => (a.tipCents || 0) > 0).length,
+    [paidInPeriod]
+  );
   const netCollectedCents = Math.max(0, collectedRevenueCents - totalFeesCents);
   const expectedRevenueCents = useMemo(
     () => unpaidInPeriod.reduce((sum, a) => sum + (a.priceCents || 0), 0),
@@ -745,6 +753,10 @@ export function AdminDashboardTab({
           <div className="text-[11px] text-zinc-400 space-y-0.5">
             <p>
               Bruto: <strong className="text-zinc-200">{formatPriceBRL(collectedRevenueCents)}</strong> ({paidInPeriod.length}/{totalCuts})
+            </p>
+            <p className={totalTipsCents > 0 ? "text-emerald-400 font-semibold" : "text-zinc-500"}>
+              Gorjetas: +{formatPriceBRL(totalTipsCents)}
+              {tippedCount > 0 ? ` (${tippedCount})` : ""}
             </p>
             <p className={totalFeesCents > 0 ? "text-rose-400 font-semibold" : "text-zinc-500"}>
               Taxas: -{formatPriceBRL(totalFeesCents)}
