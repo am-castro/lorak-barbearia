@@ -152,7 +152,7 @@ export function AdminBarberReportsSection({
       const clientMap = new Map<string, BarberClientEntry>();
 
       for (const a of group.items) {
-        const gross = a.priceCents || 0;
+        const gross = (a.priceCents || 0) + (a.paid ? a.tipCents || 0 : 0);
         totalMinutes += a.durationMinutes || 30;
 
         if (a.paid) {

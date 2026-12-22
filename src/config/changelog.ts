@@ -12,9 +12,20 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.10.0";
+export const APP_VERSION = "1.11.0";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.11.0",
+    date: "22/12/2026",
+    title: "Gorjeta Opcional ao Confirmar Pagamento",
+    items: [
+      {
+        type: "feature",
+        text: "Novo campo opcional de Gorjeta (com atalhos +R$5, +R$10, +R$20) ao marcar um atendimento como pago na Agenda, somando automaticamente ao faturamento bruto e ao lucro líquido no Painel e nos relatórios por barbeiro.",
+      },
+    ],
+  },
   {
     version: "1.10.0",
     date: "22/12/2026",

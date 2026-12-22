@@ -51,6 +51,7 @@ export interface AppointmentRecord {
   paymentMethodName?: string;
   feePercent?: number;
   feeCents?: number;
+  tipCents?: number;
   netCents?: number;
   rejectionReason?: string;
   createdAt: string;
@@ -85,6 +86,7 @@ export interface AdminUpdateAppointmentInput {
   paymentMethodId?: string;
   paymentMethodName?: string;
   feePercent?: number;
+  tipCents?: number;
   notes?: string;
   rejectionReason?: string;
 }
@@ -419,6 +421,7 @@ export async function adminUpdateAppointment(
     paymentMethodName: existingPmName,
     feePercent: existingFeePct,
     feeCents: existingFeeCents,
+    tipCents: existingTipCents,
     netCents: existingNetCents,
     serviceIds: existingServiceIds,
     serviceNames: existingServiceNames,
@@ -453,21 +456,31 @@ export async function adminUpdateAppointment(
     const hasIncomingPaymentMeta =
       updates.paid === true ||
       updates.feePercent !== undefined ||
-      updates.paymentMethodName !== undefined;
+      updates.paymentMethodName !== undefined ||
+      updates.tipCents !== undefined;
     const recalcAmounts = hasIncomingPaymentMeta || serviceChanged;
+    const rawTip =
+      updates.tipCents !== undefined
+        ? Number(updates.tipCents)
+        : Number(existingTipCents ?? 0);
+    const tipCents =
+      Number.isFinite(rawTip) && rawTip > 0
+        ? Math.min(100_000_00, Math.round(rawTip))
+        : 0;
+    const grossCents = nextPriceCents + tipCents;
     const rawFee = hasIncomingPaymentMeta
-      ? Number(updates.feePercent ?? 0)
+      ? Number(updates.feePercent ?? existingFeePct ?? 0)
       : Number(existingFeePct ?? 0);
     const feePercent =
       Number.isFinite(rawFee) && rawFee >= 0 && rawFee <= 100
         ? Math.round(rawFee * 10000) / 10000
         : 0;
     const feeCents = recalcAmounts
-      ? Math.round(nextPriceCents * (feePercent / 100))
-      : existingFeeCents ?? Math.round(nextPriceCents * (feePercent / 100));
+      ? Math.round(grossCents * (feePercent / 100))
+      : existingFeeCents ?? Math.round(grossCents * (feePercent / 100));
     const netCents = recalcAmounts
-      ? Math.max(0, nextPriceCents - feeCents)
-      : existingNetCents ?? Math.max(0, nextPriceCents - feeCents);
+      ? Math.max(0, grossCents - feeCents)
+      : existingNetCents ?? Math.max(0, grossCents - feeCents);
 
     const pmId = hasIncomingPaymentMeta
       ? (updates.paymentMethodId ?? "").trim()
@@ -480,6 +493,7 @@ export async function adminUpdateAppointment(
       paidAt: existingPaidAt ?? new Date().toISOString(),
       ...(pmId ? { paymentMethodId: pmId } : {}),
       ...(pmName ? { paymentMethodName: pmName } : {}),
+      ...(tipCents > 0 ? { tipCents } : {}),
       feePercent,
       feeCents,
       netCents,
