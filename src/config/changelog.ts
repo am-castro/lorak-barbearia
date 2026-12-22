@@ -12,9 +12,20 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.13.0";
+export const APP_VERSION = "1.13.1";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.13.1",
+    date: "22/12/2026",
+    title: "Sobreposição em Cascata (Estilo Google Agenda) no Calendário",
+    items: [
+      {
+        type: "improvement",
+        text: "Na visão de Calendário da Agenda, atendimentos iniciados depois enquanto outro ainda está em andamento agora entram em cascata à direita com recorte destacado (estilo Google Agenda), mantendo o atendimento anterior em largura total e ambos 100% legíveis.",
+      },
+    ],
+  },
   {
     version: "1.13.0",
     date: "22/12/2026",

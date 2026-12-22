@@ -120,14 +120,17 @@ export function AgendaCalendarView({
       });
   }, [appointments, selectedDate, selectedBarberId]);
 
-  // Layout em colunas lado a lado para horários sobrepostos (estilo Google Calendar)
+  // Layout em cascata / lado a lado para horários sobrepostos (estilo Google Calendar)
   const laidOutAppointments = useMemo(() => {
     interface PositionedItem {
       appt: AppointmentRecord;
       startMin: number;
       endMin: number;
-      col: number;
-      totalCols: number;
+      leftPct: number;
+      widthPct: number;
+      zIndex: number;
+      isCascaded: boolean;
+      isNarrow: boolean;
     }
 
     const items = dayAppointments.map((appt) => {
@@ -142,6 +145,21 @@ export function AgendaCalendarView({
 
     const flushCluster = () => {
       if (cluster.length === 0) return;
+      if (cluster.length === 1) {
+        const only = cluster[0];
+        result.push({
+          ...only,
+          leftPct: 0,
+          widthPct: 100,
+          zIndex: 20,
+          isCascaded: false,
+          isNarrow: false,
+        });
+        cluster = [];
+        clusterEnd = -1;
+        return;
+      }
+
       const colEnds: number[] = [];
       const assigned: Array<{
         appt: AppointmentRecord;
@@ -162,8 +180,55 @@ export function AgendaCalendarView({
       }
 
       const totalCols = Math.max(1, colEnds.length);
+
       for (const a of assigned) {
-        result.push({ ...a, totalCols });
+        const hasSimultaneousPeer = assigned.some(
+          (other) =>
+            other.appt.id !== a.appt.id &&
+            Math.abs(other.startMin - a.startMin) < 15 &&
+            other.startMin < a.endMin &&
+            other.endMin > a.startMin
+        );
+
+        if (hasSimultaneousPeer) {
+          const widthPct = 100 / totalCols;
+          const leftPct = a.col * widthPct;
+          result.push({
+            appt: a.appt,
+            startMin: a.startMin,
+            endMin: a.endMin,
+            leftPct,
+            widthPct,
+            zIndex: 20 + a.col,
+            isCascaded: a.col > 0,
+            isNarrow: totalCols > 1,
+          });
+        } else if (a.col === 0) {
+          result.push({
+            appt: a.appt,
+            startMin: a.startMin,
+            endMin: a.endMin,
+            leftPct: 0,
+            widthPct: 100,
+            zIndex: 20,
+            isCascaded: false,
+            isNarrow: false,
+          });
+        } else {
+          const step = Math.min(46, Math.round(46 / Math.max(1, totalCols - 1)));
+          const leftPct = Math.min(56, a.col * step);
+          const widthPct = 100 - leftPct;
+          result.push({
+            appt: a.appt,
+            startMin: a.startMin,
+            endMin: a.endMin,
+            leftPct,
+            widthPct,
+            zIndex: 22 + a.col * 2,
+            isCascaded: true,
+            isNarrow: widthPct < 60,
+          });
+        }
       }
       cluster = [];
       clusterEnd = -1;
@@ -407,27 +472,24 @@ export function AgendaCalendarView({
               );
             })}
 
-            {/* Blocos de Agendamentos (lado a lado quando há conflito de horário) */}
-            {laidOutAppointments.map(({ appt, startMin: aStart, col, totalCols }) => {
+            {/* Blocos de Agendamentos (em cascata / lado a lado estilo Google Agenda) */}
+            {laidOutAppointments.map(({ appt, startMin: aStart, leftPct, widthPct, zIndex, isCascaded, isNarrow }) => {
               const dur = Math.max(20, appt.durationMinutes || 30);
               const top = ((aStart - startMin) / 60) * HOUR_HEIGHT_PX + 2;
               const height = Math.max(
                 36,
                 (dur / 60) * HOUR_HEIGHT_PX - 4
               );
-              const widthPct = 100 / totalCols;
-              const leftPct = col * widthPct;
-              const isNarrow = totalCols > 1;
               const isCompact = height < 54;
               const isPending = appt.status === "pending";
               const isWalkIn = appt.origin === "walkin";
               const totalWithTip = (appt.priceCents || 0) + (appt.paid ? appt.tipCents || 0 : 0);
 
               const cardStyle = isPending
-                ? "border-amber-500/50 bg-[#1a160c] border-l-amber-400"
+                ? "border-amber-500/55 bg-[#1a160c] border-l-amber-400"
                 : isWalkIn
-                  ? "border-violet-500/50 bg-[#171124] border-l-violet-400"
-                  : "border-emerald-500/40 bg-[#0d1c17] border-l-emerald-400";
+                  ? "border-violet-500/55 bg-[#171124] border-l-violet-400"
+                  : "border-emerald-500/45 bg-[#0d1c17] border-l-emerald-400";
 
               return (
                 <div
@@ -438,6 +500,7 @@ export function AgendaCalendarView({
                     height: `${height}px`,
                     left: `calc(${leftPct}% + 4px)`,
                     width: `calc(${widthPct}% - 8px)`,
+                    zIndex,
                   }}
                   role="button"
                   tabIndex={0}
@@ -449,7 +512,9 @@ export function AgendaCalendarView({
                   }}
                   className={`absolute rounded-xl border border-l-4 ${
                     isNarrow ? "px-2 py-1" : "px-3 py-1.5"
-                  } flex items-start justify-between gap-1.5 overflow-hidden cursor-pointer hover:brightness-110 transition z-20 ${cardStyle}`}
+                  } ${
+                    isCascaded ? "ring-2 ring-zinc-950 shadow-xl" : "shadow-md"
+                  } flex items-start justify-between gap-1.5 overflow-hidden cursor-pointer hover:brightness-110 hover:!z-40 transition ${cardStyle}`}
                 >
                   <div className="min-w-0 flex-1">
                     {isCompact ? (
