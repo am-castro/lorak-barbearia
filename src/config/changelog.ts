@@ -12,9 +12,24 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.11.0";
+export const APP_VERSION = "1.12.0";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.12.0",
+    date: "22/12/2026",
+    title: "Visão de Calendário (Grade Diária Interativa) na Agenda",
+    items: [
+      {
+        type: "feature",
+        text: "Novo botão 'Ver Calendário' na Agenda com grade vertical de horários do dia, linha vermelha em tempo real do horário atual, filtro rápido por barbeiro e blocos proporcionais à duração de cada atendimento.",
+      },
+      {
+        type: "feature",
+        text: "Toque em qualquer horário vago (+ Agendar às HH:MM) para abrir o cadastro já preenchido com data, horário e barbeiro; toque no valor ($ R$) para confirmar pagamento/gorjeta ou no bloco para editar.",
+      },
+    ],
+  },
   {
     version: "1.11.0",
     date: "22/12/2026",

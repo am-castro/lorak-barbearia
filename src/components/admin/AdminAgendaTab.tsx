@@ -11,6 +11,7 @@ import {
   Copy,
   DollarSign,
   GitMerge,
+  List,
   Loader2,
   MessageCircle,
   Plus,
@@ -52,6 +53,7 @@ import {
   type PaymentMethodConfig,
 } from "@/config/barbershop";
 import { parseWhatsAppBookingMessage } from "@/lib/whatsapp-booking";
+import { AgendaCalendarView } from "@/components/admin/AgendaCalendarView";
 import { PaginationBar } from "@/components/admin/PaginationBar";
 
 interface AdminAgendaTabProps {
@@ -91,6 +93,8 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
   const [paidFilter, setPaidFilter] = useState<"all" | "paid" | "unpaid">("all");
   const [originFilter, setOriginFilter] = useState<"all" | "scheduled" | "walkin">("all");
   const [barberFilter, setBarberFilter] = useState<string>("all");
+  const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
+  const [calendarDate, setCalendarDate] = useState<string>("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [lastCreatedBooking, setLastCreatedBooking] =
@@ -516,6 +520,31 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     setCreateOpen(true);
   }
 
+  function openBookingAtSlot(
+    slotDate: string,
+    slotTime: string,
+    preferredBarberId?: string
+  ) {
+    setRawWhatsappText("");
+    setParseFeedback(null);
+    setCustomerName("");
+    setPhoneInput("");
+    setDate(slotDate);
+    const defaultServiceIds = services.length > 0 ? [services[0].id] : [];
+    setSelectedServiceIds(defaultServiceIds);
+    setStartTime(slotTime);
+    setEndTime(computeDefaultEndTime(slotTime, defaultServiceIds));
+    setSelectedModalSlots([slotTime]);
+    setNotes("");
+    setFormError("");
+    if (preferredBarberId) {
+      setBarberId(preferredBarberId);
+    } else if (barbers.length > 0) {
+      setBarberId(barbers[0].id);
+    }
+    setCreateOpen(true);
+  }
+
   async function handleCreateSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError("");
@@ -663,6 +692,20 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
     } catch {
       // ignore
     }
+  }
+
+  function openRescheduleModal(appt: AppointmentRecord) {
+    setRescheduleTarget(appt);
+    setRescheduleDate(appt.date);
+    setRescheduleTime(appt.startTime);
+    setRescheduleDuration(appt.durationMinutes || 30);
+    setRescheduleServiceIds(
+      appt.serviceIds && appt.serviceIds.length > 0
+        ? appt.serviceIds
+        : appt.serviceId
+          ? appt.serviceId.split("+").filter(Boolean)
+          : []
+    );
   }
 
   async function handleSaveReschedule(e: React.FormEvent) {
@@ -836,6 +879,12 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
 
   const todayStr = getFortalezaNow().dateStr;
 
+  useEffect(() => {
+    if (!calendarDate) {
+      setCalendarDate(getFortalezaNow().dateStr);
+    }
+  }, [calendarDate]);
+
   const hasExtraFilters =
     searchQuery.trim() !== "" ||
     paymentMethodFilter !== "all" ||
@@ -931,7 +980,7 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
 
   return (
     <div className="space-y-4">
-      {/* Topo com botão Novo (Agendamento ou Sem Agendamento) + Horários Livres */}
+      {/* Topo com botão Novo + Ver Calendário/Lista + Horários Livres */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
@@ -940,6 +989,30 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
         >
           <Plus className="w-4 h-4 stroke-[3]" />
           Novo
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            setViewMode((prev) => (prev === "calendar" ? "list" : "calendar"))
+          }
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-extrabold transition cursor-pointer ${
+            viewMode === "calendar"
+              ? "border-orange-500 bg-orange-500/20 text-orange-300"
+              : "border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500 hover:text-zinc-950"
+          }`}
+        >
+          {viewMode === "calendar" ? (
+            <>
+              <List className="w-3.5 h-3.5" />
+              Ver Lista
+            </>
+          ) : (
+            <>
+              <Calendar className="w-3.5 h-3.5" />
+              Ver Calendário
+            </>
+          )}
         </button>
 
         <button
@@ -1153,6 +1226,18 @@ export function AdminAgendaTab({ getAuthHeaders }: AdminAgendaTabProps) {
           <Loader2 className="w-5 h-5 animate-spin text-orange-500" />
           Carregando agenda...
         </div>
+      ) : viewMode === "calendar" ? (
+        <AgendaCalendarView
+          appointments={appointments}
+          barbers={barbers}
+          selectedDate={calendarDate || todayStr}
+          onChangeDate={setCalendarDate}
+          selectedBarberId={barberFilter}
+          onChangeBarberId={setBarberFilter}
+          onClickEmptySlot={openBookingAtSlot}
+          onClickAppointment={openRescheduleModal}
+          onClickPayment={handleTogglePaid}
+        />
       ) : filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-950/60 p-8 text-center text-xs text-zinc-400 space-y-2">
           <p className="text-sm text-zinc-200 font-semibold">
