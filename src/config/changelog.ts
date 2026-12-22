@@ -12,9 +12,24 @@ export interface ChangelogEntry {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = "1.9.0";
+export const APP_VERSION = "1.10.0";
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "1.10.0",
+    date: "22/12/2026",
+    title: "Botão Unificado 'Novo' na Agenda e Encaixes em Dias Sem Horário Fixo",
+    items: [
+      {
+        type: "improvement",
+        text: "Unificados os botões de cadastro da Agenda em um único botão 'Novo', com abas no topo do modal para alternar entre 'Com Agendamento' e 'Sem Agendamento'.",
+      },
+      {
+        type: "feature",
+        text: "Agora é possível cadastrar agendamentos e serviços extras com horário manual mesmo em dias fechados ou sem horário fixo na barbearia.",
+      },
+    ],
+  },
   {
     version: "1.9.0",
     date: "21/12/2026",
